@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://szydlovski.github.io/winvski/manifest.schema.json",
+  "title": "winvski catalog manifest",
+  "description": "The catalog the winvski manager reads. Served next to manifest.json.sig: the ed25519 signature (hex, one line) over the exact bytes of this file. Unknown fields are ignored, so new optional fields don't need a schema bump.",
+  "type": "object",
+  "required": ["schema", "generated", "apps"],
+  "properties": {
+    "schema": {
+      "description": "Format version. A manager refuses a manifest with a higher schema than it knows and asks the user to update.",
+      "const": 1
+    },
+    "generated": {
+      "description": "UTC creation time, RFC 3339 with a Z suffix. The manager refuses a manifest older than the newest one it has accepted (rollback protection), so this must only ever increase.",
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+    },
+    "apps": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/app" }
+    }
+  },
+  "$defs": {
+    "app": {
+      "type": "object",
+      "required": ["id", "name", "latest"],
+      "properties": {
+        "id": {
+          "description": "Stable identifier; also the installed file name (<id>.exe). \"winvski\" is the manager itself.",
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,40}$"
+        },
+        "name": { "description": "Display name; also the Start menu shortcut name.", "type": "string" },
+        "tagline": { "type": "string", "default": "" },
+        "admin": { "description": "The exe asks for elevation itself (requireAdministrator).", "type": "boolean", "default": false },
+        "kind": { "description": "\"app\" today; \"daemon\" is reserved for tray tools.", "enum": ["app", "daemon"], "default": "app" },
+        "latest": { "$ref": "#/$defs/release" }
+      }
+    },
+    "release": {
+      "type": "object",
+      "required": ["version", "url", "sha256"],
+      "properties": {
+        "version": { "description": "Dotted version, compared numerically (0.10.0 > 0.9.3). Should equal the exe's VERSIONINFO ProductVersion.", "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "url": { "description": "Download URL of the single .exe. A relative URL is resolved against the manifest's own location.", "type": "string" },
+        "sha256": { "description": "Lowercase hex sha256 of the exe. Checked before anything is written.", "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+        "size": { "description": "Exact size in bytes; checked when present.", "type": "integer", "minimum": 1 },
+        "notes": { "description": "Release notes page.", "type": "string" }
+      }
+    }
+  }
+}

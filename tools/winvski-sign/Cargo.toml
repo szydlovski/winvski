@@ -1,0 +1,16 @@
+[package]
+name = "winvski-sign"
+version = "0.1.0"
+edition = "2024"
+description = "Generates the winvski manifest signing key and signs manifest.json."
+publish = false
+
+# Kept out of the app workspace (members = apps/*): this is a release tool, not a shipped exe.
+[workspace]
+
+[dependencies]
+ed25519-compact = { version = "2", default-features = false, features = ["random"] }
+sha2 = "0.10"
+
+[profile.release]
+strip = true
