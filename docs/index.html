@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>rustree: see where your disk went</title>
+  <meta name="description" content="A fast disk space visualizer for Windows. Reads the NTFS Master File Table directly and draws every file as a GPU-rendered treemap. Rust + GPUI.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23635BFF'/%3E%3Cstop offset='1' stop-color='%2300D4FF'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='1' y='1' width='30' height='30' rx='7' fill='%230E0E12'/%3E%3Cg fill='url(%23g)'%3E%3Crect x='6' y='6' width='9' height='20' rx='1.5'/%3E%3Crect x='17' y='6' width='9' height='10' rx='1.5'/%3E%3Crect x='17' y='18' width='9' height='8' rx='1.5'/%3E%3C/g%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #0a0a0a;
+      --surface: #111;
+      --border: #232323;
+      --text: #ededed;
+      --soft: #b5b5b5;
+      --muted: #8f8f8f;
+      --dim: #5a5a5a;
+      --accent: #635bff;
+      --accent-2: #00d4ff;
+      --sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --mono: "Cascadia Mono", "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; }
+    html { background: var(--bg); color: var(--text); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+    body { min-height: 100vh; overflow-x: hidden; }
+    a { color: inherit; text-decoration: none; }
+    .wrap { width: min(1120px, 100% - 48px); margin-inline: auto; }
+
+    /* Backdrop: faint grid fading out, plus an accent glow behind the hero. */
+    .backdrop {
+      position: absolute; inset: 0 0 auto; height: 900px; pointer-events: none; z-index: -1;
+      background:
+        radial-gradient(600px 300px at 50% 0%, rgb(99 91 255 / .22), transparent 70%),
+        linear-gradient(var(--border) 1px, transparent 1px) 0 0 / 56px 56px,
+        linear-gradient(90deg, var(--border) 1px, transparent 1px) 0 0 / 56px 56px;
+      mask-image: radial-gradient(ellipse at 50% 0%, #000 20%, transparent 70%);
+      opacity: .55;
+    }
+
+    nav { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; letter-spacing: -.01em; }
+    .logo { display: grid; grid-template-columns: 7px 6.5px; grid-template-rows: 8px 5.5px; gap: 1.5px; }
+    .logo i { border-radius: 1.5px; background: var(--accent); }
+    .logo i:first-child { grid-row: span 2; }
+    .logo i:nth-child(2) { background: #3a8cff; }
+    .logo i:nth-child(3) { background: var(--accent-2); }
+    .pill { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; font-weight: 400; }
+    .nav-links { display: flex; gap: 24px; font-size: 14px; color: var(--muted); }
+    .nav-links a:hover { color: var(--text); }
+
+    .hero { text-align: center; padding: 88px 0 56px; }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--soft);
+      border: 1px solid var(--border); background: rgb(17 17 17 / .7); border-radius: 999px; padding: 5px 12px 5px 6px;
+    }
+    .eyebrow b { font-weight: 500; font-size: 11px; color: #fff; padding: 2px 8px; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+    h1 { font-size: clamp(44px, 7vw, 80px); line-height: 1.02; letter-spacing: -.045em; font-weight: 700; margin: 28px auto 0; max-width: 14ch; }
+    h1 .grad { background: linear-gradient(90deg, #8b85ff, var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .lede { font-size: 18px; line-height: 1.6; color: var(--muted); max-width: 620px; margin: 24px auto 0; }
+    .ctas { display: flex; justify-content: center; gap: 12px; margin-top: 36px; flex-wrap: wrap; }
+    .btn { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border-radius: 9px; font-size: 14px; font-weight: 600; transition: background .15s, border-color .15s, transform .15s; }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary { background: var(--text); color: var(--bg); }
+    .btn-primary:hover { background: #fff; }
+    .btn-ghost { border: 1px solid var(--border); background: var(--surface); }
+    .btn-ghost:hover { border-color: #3a3a3a; }
+    .fine { font-size: 12px; color: var(--dim); margin-top: 14px; font-family: var(--mono); }
+
+    /* App window mock */
+    .window {
+      text-align: left;
+      margin: 64px auto 0; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); overflow: hidden;
+      box-shadow: 0 0 0 1px rgb(255 255 255 / .02), 0 40px 120px -20px rgb(99 91 255 / .35), 0 20px 60px rgb(0 0 0 / .6);
+    }
+    .titlebar { display: flex; align-items: center; height: 38px; padding: 0 14px; gap: 10px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; }
+    .titlebar .ctl { margin-left: auto; display: flex; gap: 18px; color: var(--dim); font-weight: 400; }
+    .stats { display: flex; gap: 36px; padding: 10px 16px; border-bottom: 1px solid var(--border); overflow: hidden; position: relative; }
+    .stats::before { content: ""; position: absolute; left: 0; top: 0; height: 2px; width: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+    .stat small { display: block; font-size: 9.5px; color: var(--dim); letter-spacing: .04em; }
+    .stat span { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+    .body { display: grid; grid-template-columns: 300px 1fr; height: 460px; }
+    .list { border-right: 1px solid var(--border); overflow: hidden; }
+    .crumb { height: 34px; border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 14px; font-size: 12px; color: var(--muted); }
+    .row { position: relative; display: flex; align-items: center; gap: 10px; height: 29px; padding: 0 12px; font-size: 12.5px; }
+    .row .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+    .row .dot.dir { border-radius: 2px; border: 1px solid #bdbdbd; }
+    .row .name { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .row .pct { font-family: var(--mono); font-size: 11px; color: var(--dim); }
+    .row .size { font-family: var(--mono); font-size: 12px; width: 64px; text-align: right; }
+    .row .bar { position: absolute; left: 0; bottom: 0; height: 2px; }
+    .map { position: relative; margin: 8px; }
+    .cell { position: absolute; border-radius: 2px; overflow: hidden; transition: box-shadow .1s; }
+    .cell.dir { background: rgb(255 255 255 / .028); border: 1px solid rgb(255 255 255 / .075); border-radius: 3px; }
+    .cell.file { border: 1px solid rgb(0 0 0 / .45); }
+    .cell .label { position: absolute; left: 6px; top: 3px; right: 6px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: rgb(255 255 255 / .92); }
+    .cell .label em { display: block; font-style: normal; font-size: 10.5px; color: rgb(255 255 255 / .6); margin-top: 1px; }
+    .cell.dir > .label { color: rgb(208 208 208 / .9); top: 1px; }
+    .cell.hover { box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .95); background-color: rgb(255 255 255 / .1); }
+    .statusbar { height: 26px; border-top: 1px solid var(--border); display: flex; align-items: center; padding: 0 14px; font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+
+    section { padding: 110px 0 0; }
+    .kicker { font-family: var(--mono); font-size: 12px; color: var(--accent-2); letter-spacing: .06em; text-transform: uppercase; }
+    h2 { font-size: clamp(30px, 4vw, 44px); letter-spacing: -.035em; line-height: 1.1; margin-top: 14px; max-width: 22ch; }
+    .sub { color: var(--muted); font-size: 17px; line-height: 1.6; margin-top: 16px; max-width: 640px; }
+
+    /* Benchmark bars */
+    .bench { margin-top: 44px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 28px; display: grid; gap: 20px; }
+    .bench-row { display: grid; grid-template-columns: 180px 1fr 70px; align-items: center; gap: 18px; font-size: 14px; }
+    .bench-row .track { height: 10px; border-radius: 6px; background: rgb(255 255 255 / .05); overflow: hidden; }
+    .bench-row .fill { height: 100%; border-radius: 6px; background: #3a3a3a; width: 0; transition: width 1.2s cubic-bezier(.2, .8, .2, 1); }
+    .bench-row.us .fill { background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+    .bench-row .t { font-family: var(--mono); text-align: right; color: var(--soft); }
+    .bench-row.us { font-weight: 600; }
+    .bench-row.us .t { color: var(--text); }
+    .bench-note { font-size: 12px; color: var(--dim); font-family: var(--mono); }
+
+    /* How it works */
+    .steps { margin-top: 44px; display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .step { padding: 28px; background: var(--surface); }
+    .step + .step { border-left: 1px solid var(--border); }
+    .step .n { font-family: var(--mono); font-size: 12px; color: var(--dim); }
+    .step h3 { font-size: 17px; margin-top: 18px; letter-spacing: -.01em; }
+    .step p { color: var(--muted); font-size: 14.5px; line-height: 1.6; margin-top: 10px; }
+    .step code { font-family: var(--mono); font-size: 12.5px; color: var(--soft); background: rgb(255 255 255 / .05); border-radius: 4px; padding: 1px 5px; }
+
+    .features { margin-top: 44px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .feature { background: var(--bg); padding: 26px; }
+    .feature h3 { font-size: 15px; letter-spacing: -.01em; display: flex; align-items: center; gap: 10px; }
+    .feature h3::before { content: ""; width: 6px; height: 6px; border-radius: 2px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+    .feature p { color: var(--muted); font-size: 14px; line-height: 1.6; margin-top: 8px; }
+
+    .cta-band { margin: 110px 0 0; padding: 64px 32px; text-align: center; border: 1px solid var(--border); border-radius: 16px; background: radial-gradient(500px 200px at 50% 100%, rgb(0 212 255 / .14), transparent 70%), var(--surface); }
+    .cta-band h2 { margin-inline: auto; }
+    .cta-band .sub { margin-inline: auto; }
+    pre.cmd { display: inline-block; margin-top: 24px; font-family: var(--mono); font-size: 13px; color: var(--soft); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; text-align: left; }
+    pre.cmd span { color: var(--dim); user-select: none; }
+
+    footer { display: flex; justify-content: space-between; align-items: center; padding: 48px 0; margin-top: 80px; border-top: 1px solid var(--border); font-size: 13px; color: var(--dim); }
+    footer a:hover { color: var(--text); }
+
+    @media (max-width: 860px) {
+      .body { grid-template-columns: 1fr; }
+      .list { display: none; }
+      .steps, .features { grid-template-columns: 1fr; }
+      .step + .step { border-left: 0; border-top: 1px solid var(--border); }
+      .bench-row { grid-template-columns: 110px 1fr 56px; gap: 12px; font-size: 13px; }
+      .nav-links a:not(:last-child) { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) { .bench-row .fill { transition: none; } }
+  </style>
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true"></div>
+
+  <header class="wrap">
+    <nav>
+      <a class="brand" href="#"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>rustree <span class="pill">v0.1</span></a>
+      <div class="nav-links">
+        <a href="#speed">Speed</a>
+        <a href="#how">How it works</a>
+        <a href="https://github.com/szydlovski/Rustree">GitHub</a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <div class="hero">
+      <a class="eyebrow" href="#how"><b>NTFS</b> Reads the Master File Table directly</a>
+      <h1>See where your disk went. <span class="grad">In six seconds.</span></h1>
+      <p class="lede">rustree indexes every file on a Windows drive straight from the file system's own table, then draws all of it as a GPU-rendered treemap. One 5&nbsp;MB executable. Written in Rust with GPUI.</p>
+      <div class="ctas">
+        <a class="btn btn-primary" href="https://github.com/szydlovski/Rustree/releases/latest">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M0 2.2 6.5 1.3v6.3H0zm7.3-1L16 0v7.6H7.3zM0 8.4h6.5v6.3L0 13.8zm7.3 0H16V16l-8.7-1.2z"/></svg>
+          Download for Windows
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/szydlovski/Rustree">View source</a>
+      </div>
+      <p class="fine">Windows 10/11 · NTFS · asks for admin to read the volume</p>
+
+      <div class="window" aria-label="rustree app preview">
+        <div class="titlebar">
+          <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>rustree <span class="pill">v0.1.0</span>
+          <span class="ctl">— ☐ ✕</span>
+        </div>
+        <div class="stats">
+          <div class="stat"><small>STATUS</small><span>Done</span></div>
+          <div class="stat"><small>METHOD</small><span>MFT</span></div>
+          <div class="stat"><small>FILES</small><span>7,633,430</span></div>
+          <div class="stat"><small>FOLDERS</small><span>994,079</span></div>
+          <div class="stat"><small>SIZE</small><span>1.7 TB</span></div>
+          <div class="stat"><small>ELAPSED</small><span>6.05s</span></div>
+          <div class="stat"><small>RATE</small><span>1,261,724/s</span></div>
+        </div>
+        <div class="body">
+          <div class="list">
+            <div class="crumb">↑&nbsp;&nbsp;&nbsp;C:\</div>
+            <div id="rows"></div>
+          </div>
+          <div class="map" id="map"></div>
+        </div>
+        <div class="statusbar" id="status">Click a folder to zoom in · right-click to go up · Ctrl+click to show in Explorer</div>
+      </div>
+    </div>
+
+    <section id="speed">
+      <div class="kicker">Speed</div>
+      <h2>Faster than the tool it was built to beat.</h2>
+      <p class="sub">Walking folders one by one means millions of file-system calls. rustree skips all of that: it reads the drive's file table in big sequential chunks and parses them on every core at once.</p>
+      <div class="bench" id="bench">
+        <div class="bench-row us"><span>rustree (MFT)</span><div class="track"><div class="fill" data-w="10"></div></div><span class="t">~6 s</span></div>
+        <div class="bench-row"><span>WizTree</span><div class="track"><div class="fill" data-w="16.7"></div></div><span class="t">~10 s</span></div>
+        <div class="bench-row"><span>Folder walk</span><div class="track"><div class="fill" data-w="100"></div></div><span class="t">~60 s</span></div>
+        <p class="bench-note">Full scan of a 1.7 TB NVMe system drive, 7.6M files, warm cache. One machine, your numbers will vary.</p>
+      </div>
+    </section>
+
+    <section id="how">
+      <div class="kicker">How it works</div>
+      <h2>No directory listings. Just the table.</h2>
+      <p class="sub">Every NTFS volume keeps a Master File Table: one fixed-size record per file holding its name, parent folder and size. rustree reads it raw.</p>
+      <div class="steps">
+        <div class="step">
+          <div class="n">01</div>
+          <h3>Open the volume</h3>
+          <p>Opens <code>\\.\C:</code> directly, finds <code>$MFT</code> through the boot sector and decodes where the table's extents live on disk.</p>
+        </div>
+        <div class="step">
+          <div class="n">02</div>
+          <h3>Parse in parallel</h3>
+          <p>The table is split into 4&nbsp;MiB chunks. Each core reads and parses its own chunk into its own slice of memory, so there are no locks.</p>
+        </div>
+        <div class="step">
+          <div class="n">03</div>
+          <h3>Rebuild and draw</h3>
+          <p>Parent references become a tree, sizes roll up bottom-up, and GPUI paints a squarified treemap of the whole drive on the GPU.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="kicker">Features</div>
+      <h2>Small on purpose.</h2>
+      <div class="features">
+        <div class="feature"><h3>Nested treemap</h3><p>Every file as a rectangle sized by its bytes, grouped by folder and colored by type.</p></div>
+        <div class="feature"><h3>Drill down</h3><p>Click to zoom into any folder, right-click to go back up, or jump anywhere from the breadcrumb.</p></div>
+        <div class="feature"><h3>Size-sorted list</h3><p>The biggest items first, with each one's share of its parent folder, kept in step with the map.</p></div>
+        <div class="feature"><h3>Show in Explorer</h3><p>Jump from anything you find straight to that file or folder in Windows Explorer.</p></div>
+        <div class="feature"><h3>Live progress</h3><p>Files, folders, bytes and throughput update while the scan runs.</p></div>
+        <div class="feature"><h3>Graceful fallback</h3><p>No admin or not NTFS? It switches to a parallel folder walk and tells you so.</p></div>
+      </div>
+    </section>
+
+    <div class="cta-band">
+      <h2>Find the 400&nbsp;GB you forgot about.</h2>
+      <p class="sub">Grab the exe, or build it yourself with a stable Rust toolchain.</p>
+      <div class="ctas">
+        <a class="btn btn-primary" href="https://github.com/szydlovski/Rustree/releases/latest">Download for Windows</a>
+      </div>
+      <pre class="cmd"><span>&gt; </span>cargo build --release</pre>
+    </div>
+  </main>
+
+  <footer class="wrap">
+    <span>rustree · built with Rust and GPUI</span>
+    <a href="https://github.com/szydlovski/Rustree">github.com/szydlovski/Rustree</a>
+  </footer>
+
+  <script>
+    // A sample drive (sizes in GB) for the preview window. Not anyone's real disk.
+    const SAMPLE = ["C:\\", [
+      ["Users", [
+        ["AppData", [["Local", [["Docker", [["disk.vhdx", 182]]], ["Packages", 21], ["Temp", 14], ["npm-cache", 6]]], ["Roaming", [["Spotify", [["Data.db", 9]]], ["Code", 4]]]]],
+        ["Videos", [["raw-footage.mov", 96], ["render-final.mp4", 58], ["clips", [["b-roll-01.mp4", 22], ["b-roll-02.mp4", 18], ["intro.mov", 11]]]]],
+        ["Downloads", [["ubuntu-24.04.iso", 6], ["datasets.zip", 31], ["installer.msi", 3], ["photos", [["IMG_2041.raw", 4], ["IMG_2042.raw", 4], ["IMG_2043.raw", 3]]]]],
+        ["Documents", [["projects", [["target", 24], ["node_modules", 11]]], ["thesis.pdf", 2], ["notes.md", 1]]],
+      ]],
+      ["Games", [
+        ["Starfield", [["Starfield - Textures01.ba2", 64], ["Starfield - Meshes.ba2", 38], ["Starfield.exe", 2]]],
+        ["Cyberpunk 2077", [["archive", [["basegame_4_gamedata.archive", 41], ["basegame_3_nightcity.archive", 29], ["ep1_1_gamedata.archive", 19]]]]],
+        ["Baldur's Gate 3", [["Data", [["Textures.pak", 27], ["Models.pak", 18], ["Shared.pak", 11]]]]],
+      ]],
+      ["Program Files", [["Adobe", [["Premiere Pro", 9], ["Photoshop", 6]]], ["NVIDIA", 7], ["JetBrains", 8], ["Microsoft Office", 5]]],
+      ["Windows", [["WinSxS", 14], ["System32", 9], ["Installer", 6], ["SoftwareDistribution", 3]]],
+      ["pagefile.sys", 32],
+      ["hiberfil.sys", 25],
+      ["ProgramData", [["Microsoft", 6], ["Package Cache", 4]]],
+    ]];
+
+    const COLORS = [
+      [/\.(mp4|mov|mkv)$/i, "#7C5CFF"], [/\.(raw|png|jpg)$/i, "#00B8D9"], [/\.(iso|zip|msi|vhdx|cab)$/i, "#F5A524"],
+      [/\.(exe|dll|sys)$/i, "#F2555A"], [/\.(md|rs|js)$/i, "#22C55E"], [/\.(pdf|docx)$/i, "#3B82F6"],
+      [/\.(pak|ba2|archive|db)$/i, "#8B9AAE"],
+    ];
+    const fileColor = name => (COLORS.find(([re]) => re.test(name)) || [, "#5B6472"])[1];
+    const isDir = node => Array.isArray(node[1]);
+    const size = node => isDir(node) ? node[1].reduce((s, c) => s + size(c), 0) : node[1];
+    const fmt = gb => gb >= 1000 ? (gb / 1024).toFixed(1) + " TB" : gb >= 100 ? Math.round(gb) + " GB" : gb.toFixed(1) + " GB";
+
+    // Same squarified algorithm as the app (src/treemap.rs).
+    function squarify(areas, r) {
+      const out = []; let { x, y, w, h } = r; let i = 0;
+      const worst = (big, small, sum, side) => Math.max(side * side * big / (sum * sum), (sum * sum) / (side * side * small));
+      while (i < areas.length) {
+        const side = Math.max(Math.min(w, h), 1e-6);
+        let end = i + 1, sum = areas[i], cur = worst(areas[i], areas[i], sum, side);
+        while (end < areas.length) {
+          const next = worst(areas[i], areas[end], sum + areas[end], side);
+          if (next > cur) break;
+          cur = next; sum += areas[end]; end++;
+        }
+        if (w >= h) {
+          const strip = Math.min(sum / h, w); let yy = y;
+          for (const a of areas.slice(i, end)) { out.push({ x, y: yy, w: strip, h: a / strip }); yy += a / strip; }
+          x += strip; w -= strip;
+        } else {
+          const strip = Math.min(sum / w, h); let xx = x;
+          for (const a of areas.slice(i, end)) { out.push({ x: xx, y, w: a / strip, h: strip }); xx += a / strip; }
+          y += strip; h -= strip;
+        }
+        i = end;
+      }
+      return out;
+    }
+
+    const HEADER = 17, map = document.getElementById("map"), status = document.getElementById("status");
+    const total = size(SAMPLE);
+
+    function layout(node, rect, path, parent) {
+      const kids = [...node[1]].sort((a, b) => size(b) - size(a));
+      const scale = rect.w * rect.h / size(node);
+      squarify(kids.map(k => size(k) * scale), rect).forEach((r, i) => {
+        const kid = kids[i], dir = isDir(kid), kidPath = path + (path.endsWith("\\") ? "" : "\\") + kid[0];
+        const el = document.createElement("div");
+        el.className = "cell " + (dir ? "dir" : "file");
+        Object.assign(el.style, { left: r.x - parent.x + "px", top: r.y - parent.y + "px", width: r.w + "px", height: r.h + "px" });
+        if (!dir) {
+          const c = fileColor(kid[0]);
+          el.style.background = `linear-gradient(160deg, ${c}eb, ${c}9e)`;
+        }
+        const header = dir && r.w > 40 && r.h > HEADER + 14;
+        if (header || (!dir && r.w > 64 && r.h > 22)) {
+          const label = document.createElement("div");
+          label.className = "label";
+          label.textContent = dir ? `${kid[0]}  ·  ${fmt(size(kid))}` : kid[0];
+          if (!dir && r.h > 38) label.insertAdjacentHTML("beforeend", `<em>${fmt(kid[1])}</em>`);
+          el.append(label);
+        }
+        el.onmouseenter = e => {
+          e.stopPropagation();
+          document.querySelectorAll(".cell.hover").forEach(c => c.classList.remove("hover"));
+          el.classList.add("hover");
+          status.textContent = `${kidPath}  ·  ${fmt(size(kid))}  ·  ${(size(kid) / total * 100).toFixed(2)}% of disk`;
+        };
+        (parent.el || map).append(el);
+        if (dir && r.w > 4 && r.h > 4) {
+          const inner = header ? { x: r.x + 2, y: r.y + HEADER, w: r.w - 4, h: r.h - HEADER - 2 } : { x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2 };
+          layout(kid, inner, kidPath, { x: r.x + 1, y: r.y + 1, el });
+        }
+      });
+    }
+
+    function render() {
+      map.innerHTML = "";
+      const { width, height } = map.getBoundingClientRect();
+      layout(SAMPLE, { x: 0, y: 0, w: width, h: height }, "C:\\", { x: 0, y: 0 });
+    }
+    map.style.height = "calc(100% - 16px)";
+    map.onmouseleave = () => document.querySelectorAll(".cell.hover").forEach(c => c.classList.remove("hover"));
+
+    // List: top-level items, largest first.
+    const rows = document.getElementById("rows");
+    [...SAMPLE[1]].sort((a, b) => size(b) - size(a)).forEach(kid => {
+      const s = size(kid), pct = s / total * 100, dir = isDir(kid), color = dir ? "#635BFF" : fileColor(kid[0]);
+      rows.insertAdjacentHTML("beforeend", `<div class="row">
+        <span class="dot ${dir ? "dir" : ""}" style="${dir ? "" : "background:" + color}"></span>
+        <span class="name" style="color:${dir ? "var(--text)" : "var(--soft)"}">${kid[0]}</span>
+        <span class="pct">${pct.toFixed(1)}%</span><span class="size">${fmt(s)}</span>
+        <span class="bar" style="width:${pct}%;background:${color}b3"></span></div>`);
+    });
+
+    render();
+    new ResizeObserver(render).observe(map);
+
+    // Animate the benchmark bars when they scroll into view.
+    new IntersectionObserver(([entry], obs) => {
+      if (!entry.isIntersecting) return;
+      document.querySelectorAll(".fill").forEach(f => f.style.width = f.dataset.w + "%");
+      obs.disconnect();
+    }, { threshold: .4 }).observe(document.getElementById("bench"));
+  </script>
+</body>
+</html>
