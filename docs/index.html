@@ -95,72 +95,100 @@
     .cell.hover { box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .95); background-color: rgb(255 255 255 / .1); }
     .statusbar { height: 26px; border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 14px; font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; }
 
-    /* Sections: a label rail on the left, content on the right. */
-    section { display: grid; grid-template-columns: 200px 1fr; gap: 40px; padding: 72px 0; border-top: 1px solid var(--line); }
-    section:first-of-type { margin-top: 96px; }
-    section > * { min-width: 0; }
-    .rail { font-family: var(--mono); font-size: 12px; color: var(--dim); letter-spacing: .04em; }
-    .rail b { display: block; margin-top: 6px; font-family: var(--sans); font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--text); }
-    h2 { font-size: 26px; line-height: 1.25; letter-spacing: -.02em; font-weight: 600; max-width: 30ch; }
-    .lede { color: var(--muted); font-size: 15.5px; line-height: 1.6; margin-top: 12px; max-width: 60ch; }
 
-    /* Speed */
-    .speed { display: grid; grid-template-columns: auto 1fr; gap: 56px; align-items: center; margin-top: 36px; }
-    .figure { font-size: 96px; line-height: .9; font-weight: 700; letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
-    .figure small { font-size: 40px; color: var(--muted); letter-spacing: -.02em; margin-left: 4px; }
-    .figure-note { font-family: var(--mono); font-size: 12px; color: var(--dim); margin-top: 14px; }
-    .bars { display: grid; gap: 16px; }
-    .bar-row { display: grid; grid-template-columns: 110px 1fr 52px; align-items: center; gap: 16px; font-size: 14px; color: var(--soft); }
-    .bar-row .track { height: 8px; border-radius: 4px; background: rgb(255 255 255 / .05); overflow: hidden; }
-    .bar-row .fill { height: 100%; width: 0; border-radius: 4px; background: #3a3a3a; transition: width 1.1s var(--ease); }
-    .bar-row .t { font-family: var(--mono); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
-    .bar-row.us { color: var(--text); font-weight: 600; }
-    .bar-row.us .fill { background: var(--gradient); }
+    /* A thin line that leads the eye from one part of the page to the next. */
+    .thread { width: 1px; height: 120px; margin: 0 auto; background: linear-gradient(var(--line), var(--accent), transparent); }
+    h2 { font-size: clamp(30px, 4vw, 44px); line-height: 1.08; letter-spacing: -.035em; font-weight: 650; }
+    h2 .soft { color: var(--muted); }
+    .lede { color: var(--muted); font-size: 16px; line-height: 1.6; margin-top: 16px; max-width: 56ch; }
+    .mono { font-family: var(--mono); }
 
-    /* How: the MFT as chunks, each claimed by a core. */
-    .chunks { display: grid; grid-template-columns: repeat(32, 1fr); gap: 4px; margin-top: 36px; }
-    .chunks i { aspect-ratio: 1; border-radius: 3px; background: rgb(255 255 255 / .05); transition: background-color .25s ease-out; }
-    .chunks-legend { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 12px; color: var(--dim); margin-top: 12px; }
-    .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; margin-top: 36px; counter-reset: step; }
-    .steps li { list-style: none; counter-increment: step; }
-    .steps li::before { content: "0" counter(step); display: block; font-family: var(--mono); font-size: 12px; color: var(--accent-2); margin-bottom: 10px; }
-    .steps h3 { font-size: 15px; font-weight: 600; }
-    .steps p { color: var(--muted); font-size: 14px; line-height: 1.6; margin-top: 6px; }
-    .steps code { color: var(--soft); }
-    ol.steps { padding: 0; }
+    /* Speed: a race */
+    .speed { text-align: center; padding-top: 24px; }
+    .speed h2 { max-width: 20ch; margin-inline: auto; }
+    .speed .lede { margin-inline: auto; }
+    .race { margin: 48px auto 0; max-width: 880px; text-align: left; display: grid; gap: 14px; }
+    .lane { display: grid; grid-template-columns: 120px 1fr 92px; align-items: center; gap: 20px; font-size: 14px; color: var(--muted); }
+    .lane .track { position: relative; height: 40px; border-radius: 10px; background: rgb(255 255 255 / .03); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+    .lane .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: rgb(255 255 255 / .07); }
+    .lane .fill::after { content: ""; position: absolute; right: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 1px; background: var(--soft); }
+    .lane.us { color: var(--text); font-weight: 600; }
+    .lane.us .fill { background: linear-gradient(90deg, rgb(99 91 255 / .35), rgb(0 212 255 / .55)); }
+    .lane.us .fill::after { background: #fff; box-shadow: 0 0 12px var(--accent-2); }
+    .lane .time { font-family: var(--mono); font-size: 15px; text-align: right; font-variant-numeric: tabular-nums; color: var(--soft); }
+    .lane.done .time { color: var(--text); }
+    .lane.done .time::after { content: " ✓"; color: var(--accent-2); }
+    .race-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-family: var(--mono); font-size: 12px; color: var(--dim); }
+    .replay { font: inherit; color: var(--muted); background: none; border: 0; cursor: pointer; padding: 6px 10px; border-radius: 6px; transition: background-color .15s ease-out, color .15s ease-out; }
+    .replay:hover { color: var(--text); background: rgb(255 255 255 / .06); }
 
-    /* App: spec sheet */
-    .spec { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 36px; background: var(--surface); border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
-    .spec div { padding: 22px; }
-    .spec div + div { box-shadow: -1px 0 0 var(--line); }
-    .spec dt { font-family: var(--mono); font-size: 11px; color: var(--dim); letter-spacing: .04em; }
-    .spec dd { font-size: 22px; font-weight: 600; letter-spacing: -.02em; margin-top: 8px; }
-    .spec dd small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); letter-spacing: 0; margin-top: 4px; }
-    .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
-    .tags span { font-size: 13px; color: var(--soft); padding: 6px 12px; border-radius: 999px; background: rgb(255 255 255 / .05); }
+    /* How: split, text left, pipeline right */
+    .how { display: grid; grid-template-columns: 5fr 7fr; gap: 64px; align-items: center; }
+    .flow { list-style: none; padding: 0; margin-top: 32px; display: grid; gap: 22px; position: relative; }
+    .flow::before { content: ""; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 1px; background: linear-gradient(var(--accent), var(--accent-2)); opacity: .5; }
+    .flow li { position: relative; padding-left: 30px; }
+    .flow li::before { content: ""; position: absolute; left: 0; top: 5px; width: 11px; height: 11px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 2px var(--accent-2); }
+    .flow b { font-size: 15px; font-weight: 600; }
+    .flow p { color: var(--muted); font-size: 14px; line-height: 1.55; margin-top: 4px; }
+    .flow code { color: var(--soft); }
+    .pipe { border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); padding: 28px; }
+    .pipe-head { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 12px; color: var(--dim); }
+    .pipe-head b { color: var(--text); font-weight: 500; }
+    .chunks { display: grid; grid-template-columns: repeat(16, 1fr); gap: 5px; margin-top: 18px; }
+    .chunks i { aspect-ratio: 1; border-radius: 3px; background: rgb(255 255 255 / .05); transition: background-color .25s ease-out, transform .25s var(--ease); }
+    .chunks i.on { transform: scale(.86); }
+    .cores { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; margin-top: 22px; }
+    .core { font-family: var(--mono); font-size: 11px; color: var(--dim); text-align: center; }
+    .core::before { content: ""; display: block; height: 4px; border-radius: 2px; margin-bottom: 8px; background: var(--c); }
+    .counter { margin-top: 26px; padding-top: 22px; box-shadow: 0 -1px 0 var(--line); display: flex; align-items: baseline; justify-content: space-between; }
+    .counter span { font-family: var(--mono); font-size: 12px; color: var(--dim); }
+    .counter strong { font-family: var(--mono); font-size: 28px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 
-    /* Build: terminal */
-    .terminal { margin-top: 36px; border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; max-width: 680px; }
+    /* App: bento */
+    .bento { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: minmax(190px, auto); gap: 14px; margin-top: 40px; }
+    .tile { position: relative; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); padding: 26px; overflow: hidden; display: flex; flex-direction: column; }
+    .tile h3 { font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+    .tile p { color: var(--muted); font-size: 14px; line-height: 1.55; margin: 6px 0 22px; max-width: 34ch; }
+    .tile .art { margin-top: auto; }
+    .tile.full { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; gap: 24px; }
+    .tile.full p { margin-bottom: 0; }
+    .tile.full .art { margin-top: 0; }
+    .tile.size { grid-row: span 2; justify-content: space-between; background: radial-gradient(420px 260px at 20% 100%, rgb(99 91 255 / .28), transparent 70%), var(--surface); }
+    .tile.size .num { font-size: 120px; line-height: .85; font-weight: 700; letter-spacing: -.06em; }
+    .tile.size .num small { font-size: 44px; letter-spacing: -.03em; color: var(--muted); margin-left: 6px; }
+    .exe { display: inline-flex; align-items: center; gap: 12px; padding: 10px 14px 10px 10px; border-radius: 10px; background: rgb(255 255 255 / .05); font-family: var(--mono); font-size: 13px; align-self: flex-start; }
+    .exe .logo { transform: scale(1.3); margin: 0 4px; }
+    .tile.wide { grid-column: span 2; }
+    .crumbs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; }
+    .crumbs span { padding: 6px 10px; border-radius: 7px; background: rgb(255 255 255 / .05); color: var(--soft); }
+    .crumbs span:last-child { background: rgb(99 91 255 / .2); color: var(--text); box-shadow: inset 0 0 0 1px rgb(99 91 255 / .5); }
+    .crumbs i { color: var(--dim); font-style: normal; }
+    .swatches { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--soft); }
+    .swatches span { display: inline-flex; align-items: center; gap: 7px; }
+    .swatches span::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+    .reveal { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 6px 0 12px; border-radius: 8px; background: rgb(255 255 255 / .05); font-size: 13px; }
+    .reveal .n { flex: 1; }
+    .reveal .btn-mini { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; background: rgb(255 255 255 / .1); color: var(--text); }
+    .modes { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 12px; }
+    .modes span { padding: 5px 10px; border-radius: 999px; background: rgb(255 255 255 / .05); color: var(--soft); }
+    .modes span:first-child { background: rgb(0 212 255 / .12); color: var(--accent-2); }
+    .modes i { color: var(--dim); font-style: normal; }
+
+    /* Closing CTA: download and build side by side */
+    .cta { position: relative; overflow: hidden; border-radius: 24px; padding: 72px 56px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; }
+    .cta::before { content: ""; position: absolute; width: 700px; height: 500px; left: -200px; bottom: -320px; background: radial-gradient(closest-side, rgb(99 91 255 / .32), transparent); pointer-events: none; }
+    .cta::after { content: ""; position: absolute; width: 600px; height: 400px; right: -200px; top: -260px; background: radial-gradient(closest-side, rgb(0 212 255 / .14), transparent); pointer-events: none; }
+    .cta > * { position: relative; }
+    .cta .actions { margin-top: 32px; }
+    .cta .meta { font-family: var(--mono); font-size: 12px; color: var(--dim); margin-top: 16px; }
+    .terminal { border-radius: 12px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line), 0 20px 60px rgb(0 0 0 / .5); overflow: hidden; }
     .terminal-bar { display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 8px 0 16px; font-family: var(--mono); font-size: 12px; color: var(--dim); box-shadow: 0 1px 0 var(--line); }
     .copy { font: inherit; color: var(--muted); background: none; border: 0; padding: 6px 10px; border-radius: 6px; cursor: pointer; transition: background-color .15s ease-out, color .15s ease-out; }
     .copy:hover { background: rgb(255 255 255 / .06); color: var(--text); }
-    .copy:focus-visible { outline: 2px solid var(--accent-2); }
-    .terminal pre { padding: 18px 16px; font-family: var(--mono); font-size: 13.5px; line-height: 1.9; color: var(--soft); overflow-x: auto; }
+    .copy:focus-visible, .replay:focus-visible { outline: 2px solid var(--accent-2); }
+    .terminal pre { padding: 18px 16px; font-family: var(--mono); font-size: 13px; line-height: 1.9; color: var(--soft); overflow-x: auto; }
     .terminal pre span { color: var(--dim); user-select: none; }
     .terminal pre .out { color: var(--accent-2); }
-
-    /* Final CTA */
-    .cta { margin-top: 24px; padding: 80px 32px; border-radius: 20px; text-align: center; position: relative; overflow: hidden; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
-    .cta::before { content: ""; position: absolute; inset: auto -20% -60% -20%; height: 120%; background: radial-gradient(closest-side, rgb(99 91 255 / .25), transparent); pointer-events: none; }
-    .cta > * { position: relative; }
-    .cta .mark { display: inline-grid; grid-template-columns: 21px 19.5px; grid-template-rows: 24px 16.5px; gap: 4.5px; margin-bottom: 28px; }
-    .cta .mark i { border-radius: 4px; background: var(--accent); }
-    .cta .mark i:first-child { grid-row: span 2; }
-    .cta .mark i:nth-child(2) { background: #3a8cff; }
-    .cta .mark i:nth-child(3) { background: var(--accent-2); }
-    .cta h2 { margin-inline: auto; font-size: 32px; }
-    .cta .actions { justify-content: center; margin-top: 32px; }
-    .cta .meta { font-family: var(--mono); font-size: 12px; color: var(--dim); margin-top: 18px; }
 
     footer { display: flex; justify-content: space-between; padding: 40px 0; margin-top: 72px; border-top: 1px solid var(--line); font-size: 13px; color: var(--dim); }
     footer a:hover { color: var(--text); }
@@ -168,14 +196,17 @@
     @media (max-width: 860px) {
       .body { grid-template-columns: 1fr; }
       .list { display: none; }
-      section { grid-template-columns: 1fr; gap: 20px; padding: 56px 0; }
-      .speed { grid-template-columns: 1fr; gap: 32px; }
-      .steps { grid-template-columns: 1fr; gap: 24px; }
-      .spec { grid-template-columns: 1fr 1fr; }
-      .spec div:nth-child(3) { box-shadow: 0 -1px 0 var(--line); }
-      .spec div:nth-child(4) { box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
-      .chunks { grid-template-columns: repeat(16, 1fr); }
+      .lane { grid-template-columns: 1fr auto; gap: 6px 12px; }
+      .lane .time { white-space: nowrap; }
+      .lane .track { grid-column: 1 / -1; grid-row: 2; height: 28px; }
+      .how, .cta { grid-template-columns: 1fr; gap: 40px; }
+      .cta { padding: 48px 24px; }
+      .bento { grid-template-columns: 1fr; }
+      .tile.size, .tile.wide { grid-row: auto; grid-column: auto; }
+      .tile.full { flex-direction: column; align-items: flex-start; }
+      .tile.size .num { font-size: 88px; }
       .nav-links a:not(:last-child) { display: none; }
+      .thread { height: 72px; }
     }
     @media (prefers-reduced-motion: reduce) {
       * { transition: none !important; }
@@ -190,7 +221,7 @@
       <div class="nav-links">
         <a href="#speed">Speed</a>
         <a href="#how">How</a>
-        <a href="#build">Build</a>
+        <a href="#app">App</a>
         <a href="https://github.com/szydlovski/rustree">GitHub</a>
       </div>
     </nav>
@@ -225,77 +256,95 @@
       </div>
 
 
-      <section id="speed">
-        <div class="rail">01<b>Speed</b></div>
-        <div>
-          <h2>A full scan of a 1.7 TB drive in about six seconds.</h2>
-          <p class="lede">Most tools ask Windows about every folder, one call at a time. rustree reads the file table in bulk instead.</p>
-          <div class="speed">
-            <div>
-              <div class="figure">6<small>s</small></div>
-              <div class="figure-note">7.6M files · NVMe · warm cache</div>
-            </div>
-            <div class="bars" id="bars">
-              <div class="bar-row us"><span>rustree</span><div class="track"><div class="fill" data-w="10"></div></div><span class="t">6 s</span></div>
-              <div class="bar-row"><span>WizTree</span><div class="track"><div class="fill" data-w="16.7"></div></div><span class="t">10 s</span></div>
-              <div class="bar-row"><span>Folder walk</span><div class="track"><div class="fill" data-w="100"></div></div><span class="t">60 s</span></div>
-            </div>
-          </div>
+
+      <div class="thread" aria-hidden="true"></div>
+
+      <section class="speed" id="speed">
+        <h2>Your whole drive, <span class="soft">before you finish reading this.</span></h2>
+        <p class="lede">Same machine, same 1.7 TB drive, 7.6 million files.</p>
+        <div class="race" id="race">
+          <div class="lane us" data-s="6"><span>rustree</span><div class="track"><div class="fill"></div></div><span class="time">0.0 s</span></div>
+          <div class="lane" data-s="10"><span>WizTree</span><div class="track"><div class="fill"></div></div><span class="time">0.0 s</span></div>
+          <div class="lane" data-s="60"><span>Folder walk</span><div class="track"><div class="fill"></div></div><span class="time">0.0 s</span></div>
+          <div class="race-foot"><span>Played back 5× faster · NVMe, warm cache</span><button class="replay" id="replay" type="button">↻ Replay</button></div>
         </div>
       </section>
 
-      <section id="how">
-        <div class="rail">02<b>How</b></div>
+      <div class="thread" aria-hidden="true"></div>
+
+      <section class="how" id="how">
         <div>
-          <h2>It reads the NTFS Master File Table straight off the disk.</h2>
-          <p class="lede">The MFT holds one record per file with its name, parent folder and size. rustree splits it into chunks and parses them on every core at once.</p>
-          <div class="chunks" id="chunks" aria-hidden="true"></div>
-          <div class="chunks-legend"><span>$MFT</span><span>4 MiB chunks, one color per core</span></div>
-          <ol class="steps">
-            <li><h3>Open the volume</h3><p>Opens <code>\\.\C:</code> and finds <code>$MFT</code> through the boot sector.</p></li>
-            <li><h3>Parse in parallel</h3><p>Each core reads its own chunk into its own slice of memory. No locks.</p></li>
-            <li><h3>Rebuild and draw</h3><p>Parent links become a tree. GPUI paints it as a treemap on the GPU.</p></li>
+          <h2>It skips the folders <span class="soft">and reads the table.</span></h2>
+          <p class="lede">Every NTFS drive keeps a Master File Table, one record per file. rustree reads it raw.</p>
+          <ol class="flow">
+            <li><b>Open the volume</b><p>Opens <code>\\.\C:</code> and finds <code>$MFT</code> through the boot sector.</p></li>
+            <li><b>Parse on every core</b><p>4 MiB chunks, each core with its own slice of memory. No locks.</p></li>
+            <li><b>Draw the tree</b><p>Parent links become folders, sizes roll up, GPUI paints the treemap.</p></li>
           </ol>
         </div>
+        <div class="pipe" id="pipe" aria-hidden="true">
+          <div class="pipe-head"><b>$MFT</b><span>9.4 GB · 4 MiB chunks</span></div>
+          <div class="chunks" id="chunks"></div>
+          <div class="cores" id="cores"></div>
+          <div class="counter"><span>records parsed</span><strong id="records">0</strong></div>
+        </div>
       </section>
 
+      <div class="thread" aria-hidden="true"></div>
+
       <section id="app">
-        <div class="rail">03<b>App</b></div>
-        <div>
-          <h2>One small exe. Nothing to install.</h2>
-          <dl class="spec">
-            <div><dt>SIZE</dt><dd>5 MB<small>single .exe</small></dd></div>
-            <div><dt>LANGUAGE</dt><dd>Rust<small>no runtime</small></dd></div>
-            <div><dt>UI</dt><dd>GPUI<small>GPU-rendered</small></dd></div>
-            <div><dt>NEEDS</dt><dd>Win 10/11<small>admin for the fast path</small></dd></div>
-          </dl>
-          <div class="tags">
-            <span>Nested treemap</span><span>Size-sorted list</span><span>Click to zoom in</span><span>Breadcrumbs</span><span>Show in Explorer</span><span>Live progress</span><span>Folder-walk fallback</span>
+        <h2>Small, <span class="soft">and it stays out of your way.</span></h2>
+        <div class="bento">
+          <div class="tile size">
+            <div><h3>One file</h3><p>No installer, no runtime. Rust compiled to a single exe.</p></div>
+            <div>
+              <div class="num">5<small>MB</small></div>
+              <div class="exe" style="margin-top:22px"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>rustree.exe</div>
+            </div>
+          </div>
+          <div class="tile wide">
+            <h3>Zoom into anything</h3>
+            <p>Click a folder to dive in, right-click to climb back out.</p>
+            <div class="art crumbs"><span>C:\</span><i>›</i><span>Users</span><i>›</i><span>AppData</span><i>›</i><span>Local</span><i>›</i><span>Docker</span></div>
+          </div>
+          <div class="tile">
+            <h3>Show in Explorer</h3>
+            <p>Found it? Jump straight there.</p>
+            <div class="art reveal"><span class="n">disk.vhdx</span><span class="mono" style="color:var(--muted);font-size:12px">182 GB</span><span class="btn-mini">↗</span></div>
+          </div>
+          <div class="tile">
+            <h3>Colored by type</h3>
+            <p>Spot the videos and disk images at a glance.</p>
+            <div class="art swatches">
+              <span style="--c:#7C5CFF">video</span><span style="--c:#00B8D9">image</span><span style="--c:#F5A524">archive</span>
+              <span style="--c:#F2555A">binary</span><span style="--c:#22C55E">code</span><span style="--c:#3B82F6">docs</span>
+            </div>
+          </div>
+          <div class="tile full">
+            <div><h3>Works without admin too</h3>
+            <p>No elevation or not NTFS? It falls back to a parallel folder walk and says so.</p></div>
+            <div class="art modes"><span>MFT · ~6 s</span><i>→</i><span>Walk · slower</span></div>
           </div>
         </div>
       </section>
 
-      <section id="build">
-        <div class="rail">04<b>Build</b></div>
+      <div class="thread" aria-hidden="true"></div>
+
+      <div class="cta">
         <div>
-          <h2>Build it yourself with stable Rust.</h2>
-          <div class="terminal">
-            <div class="terminal-bar"><span>PowerShell</span><button class="copy" id="copy" type="button">Copy</button></div>
+          <h2>See where your disk went.</h2>
+          <div class="actions">
+            <a class="btn primary big" href="https://github.com/szydlovski/rustree/releases/latest"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M0 2.2 6.5 1.3v6.3H0zm7.3-1L16 0v7.6H7.3zM0 8.4h6.5v6.3L0 13.8zm7.3 0H16V16l-8.7-1.2z"/></svg>Download for Windows<span class="arrow" aria-hidden="true">→</span></a>
+          </div>
+          <p class="meta">v0.1 · Windows 10/11 x64 · 5 MB</p>
+        </div>
+        <div class="terminal">
+          <div class="terminal-bar"><span>or build it</span><button class="copy" id="copy" type="button">Copy</button></div>
 <pre id="cmds"><span>&gt; </span>git clone https://github.com/szydlovski/rustree
 <span>&gt; </span>cd rustree
 <span>&gt; </span>cargo build --release
 <span class="out">  Finished `release` profile [optimized]</span></pre>
-          </div>
         </div>
-      </section>
-
-      <div class="cta">
-        <div class="mark" aria-hidden="true"><i></i><i></i><i></i></div>
-        <h2>See where your disk went.</h2>
-        <div class="actions">
-          <a class="btn primary big" href="https://github.com/szydlovski/rustree/releases/latest"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M0 2.2 6.5 1.3v6.3H0zm7.3-1L16 0v7.6H7.3zM0 8.4h6.5v6.3L0 13.8zm7.3 0H16V16l-8.7-1.2z"/></svg>Download for Windows<span class="arrow" aria-hidden="true">→</span></a>
-        </div>
-        <p class="meta">v0.1 · Windows x64 · 5 MB</p>
       </div>
     </main>
 
@@ -421,28 +470,54 @@
     render();
     new ResizeObserver(render).observe(map);
 
-    // Run each section's animation once, when it scrolls into view.
+
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     function onView(el, run) {
       new IntersectionObserver(([entry], obs) => {
         if (entry.isIntersecting) { run(); obs.disconnect(); }
-      }, { threshold: .4 }).observe(el);
+      }, { threshold: .35 }).observe(el);
     }
 
-    onView(document.getElementById("bars"), () =>
-      document.querySelectorAll(".bar-row .fill").forEach(f => f.style.width = f.dataset.w + "%"));
+    // Race: real seconds played back 5x faster. The walk lane is scaled to fill its track at 60 s.
+    const SPEEDUP = 5, MAX = 60;
+    let raf;
+    function race() {
+      cancelAnimationFrame(raf);
+      const lanes = [...document.querySelectorAll(".lane")];
+      lanes.forEach(l => l.classList.remove("done"));
+      const t0 = performance.now();
+      const tick = now => {
+        const t = reduced ? MAX : (now - t0) / 1000 * SPEEDUP;
+        lanes.forEach(l => {
+          const s = +l.dataset.s, cur = Math.min(t, s);
+          l.querySelector(".fill").style.width = cur / MAX * 100 + "%";
+          l.querySelector(".time").textContent = cur.toFixed(1) + " s";
+          l.classList.toggle("done", t >= s);
+        });
+        if (t < MAX) raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+    }
+    onView(document.getElementById("race"), race);
+    document.getElementById("replay").onclick = race;
 
-    // MFT chunks light up in random order, colored by the core that took them.
-    const chunks = document.getElementById("chunks");
-    const cores = ["#635BFF", "#5470FF", "#4585FF", "#369AFF", "#27AFFF", "#18C4FF", "#00D4FF", "#7C5CFF"];
-    const cells = Array.from({ length: 64 }, () => chunks.appendChild(document.createElement("i")));
-    onView(chunks, () => {
-      const order = cells.map((_, i) => i).sort(() => Math.random() - .5);
-      const instant = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      order.forEach((ix, n) => setTimeout(() => cells[ix].style.background = cores[n % cores.length], instant ? 0 : n * 22));
+    // Pipeline: cores grab MFT chunks in random order while the record counter climbs.
+    const CORES = ["#635BFF", "#5470FF", "#4585FF", "#369AFF", "#27AFFF", "#18C4FF", "#00D4FF", "#8B85FF"];
+    const chunkBox = document.getElementById("chunks"), coreBox = document.getElementById("cores");
+    const chunks = Array.from({ length: 96 }, () => chunkBox.appendChild(document.createElement("i")));
+    CORES.forEach((c, i) => coreBox.insertAdjacentHTML("beforeend", `<div class="core" style="--c:${c}">core ${i}</div>`));
+    const records = document.getElementById("records");
+    onView(document.getElementById("pipe"), () => {
+      const order = chunks.map((_, i) => i).sort(() => Math.random() - .5);
+      order.forEach((ix, n) => setTimeout(() => {
+        chunks[ix].style.background = CORES[n % CORES.length];
+        chunks[ix].classList.add("on");
+        records.textContent = Math.round(7633430 * (n + 1) / chunks.length).toLocaleString("en-US");
+      }, reduced ? 0 : n * 24));
     });
 
     document.getElementById("copy").onclick = async e => {
-      const text = [...document.querySelectorAll("#cmds")][0].innerText.split("\n").filter(l => l.startsWith("> ")).map(l => l.slice(2)).join("\n");
+      const text = document.getElementById("cmds").innerText.split("\n").filter(l => l.startsWith("> ")).map(l => l.slice(2)).join("\n");
       await navigator.clipboard.writeText(text);
       e.target.textContent = "Copied";
       setTimeout(() => e.target.textContent = "Copy", 1500);
