@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>depsterminator · winvski</title>
+  <meta name="description" content="Finds node_modules, target and other build junk across a Windows drive and deletes it in bulk. Coming soon.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23F5A524'/%3E%3Cstop offset='1' stop-color='%23F2555A'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='1' y='1' width='30' height='30' rx='8' fill='url(%23g)'/%3E%3Cpath d='M8 10.5h16M13 10.5V8h6v2.5M10 10.5l1.2 13.5h9.6L22 10.5M14 14.5v6M18 14.5v6' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../assets/site.css">
+  <style>
+    :root { --accent: #f5a524; --accent-2: #f2555a; }
+
+    /* The folders it hunts, set large */
+    .junk { position: relative; overflow: hidden; border-radius: 24px; padding: 64px 40px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+    .junk::before { content: ""; position: absolute; width: 800px; height: 500px; right: -260px; top: -300px; background: radial-gradient(closest-side, rgb(242 85 90 / .14), transparent); pointer-events: none; }
+    .junk-head { position: relative; display: flex; justify-content: space-between; gap: 16px; font-family: var(--mono); font-size: 12px; color: var(--dim); }
+    .junk-head b { color: var(--text); font-weight: 500; }
+    .dirs { position: relative; display: flex; flex-wrap: wrap; gap: 14px 40px; margin-top: 36px; font-family: var(--mono); font-size: clamp(28px, 4.6vw, 52px); font-weight: 600; letter-spacing: -.03em; line-height: 1.1; }
+    .dirs span { color: var(--soft); transition: color .3s ease-out, text-decoration-color .3s ease-out; text-decoration: line-through 3px transparent; }
+    .dirs span.gone { color: var(--dim); text-decoration-color: var(--accent-2); }
+    .junk-foot { position: relative; margin-top: 40px; font-size: 14px; color: var(--muted); }
+
+    .center { text-align: center; }
+    .center h2 { max-width: 22ch; margin-inline: auto; }
+    .center .lede { margin-inline: auto; }
+    .center .flow { max-width: 520px; margin: 40px auto 0; text-align: left; }
+
+    @media (max-width: 860px) {
+      .junk { padding: 40px 24px; }
+      .dirs { gap: 10px 24px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav>
+      <span class="brand">
+        <a class="home" href="../"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="gw" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#635BFF"/><stop offset="1" stop-color="#00D4FF"/></linearGradient></defs><g fill="url(#gw)"><rect x="3" y="3" width="12" height="12" rx="2.5"/><rect x="17" y="3" width="12" height="12" rx="2.5"/><rect x="3" y="17" width="12" height="12" rx="2.5"/></g><rect x="18" y="18" width="10" height="10" rx="2" fill="none" stroke="#00D4FF" stroke-width="2"/></svg>winvski</a>
+        <span class="sep">/</span>
+        <a href="./" style="display:flex;align-items:center;gap:10px"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="gd" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F5A524"/><stop offset="1" stop-color="#F2555A"/></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#gd)"/><path d="M8 10.5h16M13 10.5V8h6v2.5M10 10.5l1.2 13.5h9.6L22 10.5M14 14.5v6M18 14.5v6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>depsterminator</a>
+      </span>
+      <div class="nav-links">
+        <a href="#how">How</a>
+        <a href="https://github.com/szydlovski/winvski">GitHub</a>
+      </div>
+    </nav>
+
+    <header class="intro">
+      <h1>Every <code>node_modules</code> on the drive. <span>Gone in one go.</span></h1>
+      <div class="actions">
+        <span class="btn soon" aria-disabled="true">Coming soon</span>
+        <a class="btn secondary" href="https://github.com/szydlovski/winvski"><svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></svg>Follow on GitHub</a>
+      </div>
+    </header>
+
+    <main>
+      <div class="junk" id="junk">
+        <div class="junk-head"><b>What it looks for</b><span>across a whole drive</span></div>
+        <div class="dirs">
+          <span>node_modules</span>
+          <span>target</span>
+          <span>.next</span>
+          <span>dist</span>
+          <span>__pycache__</span>
+          <span>.gradle</span>
+        </div>
+        <p class="junk-foot">Each one listed with its size and when it last changed, so old projects are easy to spot.</p>
+      </div>
+
+      <div class="thread" aria-hidden="true"></div>
+
+      <section class="center" id="how">
+        <h2>Built on rustree's engine. <span class="soft">No folder walk.</span></h2>
+        <p class="lede">It reads the drive's file table directly, the same way <a href="../rustree/">rustree</a> does, so it finds build folders without opening every directory.</p>
+        <ol class="flow">
+          <li><b>Read the MFT</b><p>One pass over the NTFS file table.</p></li>
+          <li><b>Find the junk</b><p>Every build folder, with its size and last change.</p></li>
+          <li><b>Delete in bulk</b><p>Pick what goes, then remove it all at once.</p></li>
+        </ol>
+      </section>
+
+      <div class="thread" aria-hidden="true"></div>
+
+      <div class="cta">
+        <div>
+          <h2>Not out yet.</h2>
+          <p class="lede">It will be a download here and in the winvski manager. Until then, rustree shows where the space went.</p>
+          <div class="actions">
+            <a class="btn primary big" href="../rustree/">Try rustree<span class="arrow" aria-hidden="true">→</span></a>
+          </div>
+        </div>
+        <ul class="points">
+          <li><b>One exe</b>, like every winvski tool.</li>
+          <li><b>Asks for admin</b>, to read the file table.</li>
+          <li><b>Rust and GPUI.</b></li>
+        </ul>
+      </div>
+    </main>
+
+    <footer>
+      <span>depsterminator is part of <a href="../">winvski</a></span>
+      <span class="links">
+        <a href="../rustree/">rustree</a>
+        <a href="../portkilla/">portkilla</a>
+        <a href="https://github.com/szydlovski/winvski">GitHub</a>
+      </span>
+    </footer>
+  </div>
+
+  <script>
+    // Strike the folder names through one by one when the list comes into view.
+    const names = [...document.querySelectorAll(".dirs span")];
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    new IntersectionObserver(([entry], obs) => {
+      if (!entry.isIntersecting) return;
+      obs.disconnect();
+      names.forEach((n, i) => setTimeout(() => n.classList.add("gone"), reduced ? 0 : 600 + i * 260));
+    }, { threshold: .5 }).observe(document.getElementById("junk"));
+  </script>
+</body>
+</html>
