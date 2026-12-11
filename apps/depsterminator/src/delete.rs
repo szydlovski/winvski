@@ -9,7 +9,12 @@
 //!   files another process has open with delete sharing go away at once. File
 //!   systems without that (FAT) fall back to clearing the read-only bit and a
 //!   classic delete.
+//! - Stops a folder at its first error (a file in use, say) and reports it;
+//!   nothing is retried. [`verify`] re-checks each folder just before.
 
+use crate::inuse;
+use crate::rules;
+use crate::settings::Settings;
 use rayon::prelude::*;
 use std::fs;
 use std::io;
@@ -33,8 +38,60 @@ impl Progress {
     }
 }
 
-/// Delete the folder `path` and everything in it. On failure, returns how
-/// many entries could not be removed and the first error.
+/// Final checks on a dependency folder right before it is deleted. The scan may
+/// be minutes old: the folder must still lie inside the scanned folder, not be
+/// excluded, have no junction or symlink on the way to it, still match a
+/// detection rule on disk, and have no running program loaded from it.
+pub fn verify(path: &str, scan_root: &str, settings: &Settings, running: &inuse::Snapshot) -> Result<(), String> {
+    let root = scan_root.trim_end_matches('\\');
+    let inside = path.len() > root.len() + 1
+        && path.is_char_boundary(root.len())
+        && path[..root.len()].eq_ignore_ascii_case(root)
+        && path[root.len()..].starts_with('\\');
+    if !inside {
+        return Err(format!("not inside the scanned folder {scan_root}; left alone"));
+    }
+    if settings.is_excluded(path) {
+        return Err("excluded in settings; left alone".into());
+    }
+
+    // No link anywhere between the scan root and the folder itself.
+    let mut walk = root.to_string();
+    for part in path[root.len()..].split('\\').filter(|p| !p.is_empty()) {
+        walk.push('\\');
+        walk.push_str(part);
+        let meta = fs::symlink_metadata(verbatim(&walk)).map_err(|e| format!("{walk}: {}", friendly(&e)))?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(format!("{walk} is not a plain folder any more; left alone"));
+        }
+    }
+
+    // The detection rule still holds, judged by what is on disk now.
+    let (parent, name) = path.rsplit_once('\\').ok_or("bad path")?;
+    let parent = if parent.len() == 2 { format!("{parent}\\") } else { parent.to_string() };
+    let names = |dir: &Path| -> Vec<String> {
+        fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect()
+    };
+    let beside = names(&verbatim(&parent));
+    let inside = names(&verbatim(path));
+    let has = |list: &[String], pattern: &str| list.iter().any(|n| rules::matches(pattern, n));
+    if rules::classify(name, |p| has(&beside, p), |p| has(&inside, p)).is_none() {
+        return Err("no longer looks like a dependency folder (project file gone?); left alone".into());
+    }
+
+    if let Some(who) = running.user_of(path) {
+        return Err(format!("in use by {who}; left alone"));
+    }
+    Ok(())
+}
+
+/// Delete the folder `path` and everything in it. Stops at the first entry
+/// that can't be deleted and reports it; nothing is retried.
 pub fn delete_tree(path: &str, progress: &Progress) -> Result<(), String> {
     let root = verbatim(path);
     let meta = match fs::symlink_metadata(&root) {
@@ -46,35 +103,35 @@ pub fn delete_tree(path: &str, progress: &Progress) -> Result<(), String> {
         return Err("not a plain folder any more; left alone".into());
     }
 
-    let errors = Errors::default();
-    remove_dir_tree(&root, progress, &errors);
+    let failure = Failure::default();
+    remove_dir_tree(&root, &root, progress, &failure);
+    if let Some(first) = failure.first.into_inner().unwrap() {
+        return Err(format!("stopped at the first error: {first}"));
+    }
     if progress.cancelled() {
         return Err("cancelled".into());
     }
-    errors.into_result()
+    Ok(())
 }
 
+/// The first error in a tree; once set, the rest of the tree is left alone.
 #[derive(Default)]
-struct Errors {
-    count: AtomicU64,
+struct Failure {
+    stopped: AtomicBool,
     first: Mutex<Option<String>>,
 }
 
-impl Errors {
+impl Failure {
     fn add(&self, path: &Path, e: io::Error) {
-        if self.count.fetch_add(1, Relaxed) == 0 {
+        if !self.stopped.swap(true, Relaxed) {
             let shown = path.display().to_string();
             let shown = shown.strip_prefix(r"\\?\").unwrap_or(&shown);
             *self.first.lock().unwrap() = Some(format!("{shown}: {}", friendly(&e)));
         }
     }
 
-    fn into_result(self) -> Result<(), String> {
-        match self.count.into_inner() {
-            0 => Ok(()),
-            1 => Err(self.first.into_inner().unwrap().unwrap_or_default()),
-            n => Err(format!("{n} items left. First: {}", self.first.into_inner().unwrap().unwrap_or_default())),
-        }
+    fn stopped(&self) -> bool {
+        self.stopped.load(Relaxed)
     }
 }
 
@@ -87,24 +144,32 @@ fn friendly(e: &io::Error) -> String {
     }
 }
 
-fn remove_dir_tree(dir: &Path, progress: &Progress, errors: &Errors) {
-    if progress.cancelled() {
+fn remove_dir_tree(dir: &Path, root: &Path, progress: &Progress, failure: &Failure) {
+    if progress.cancelled() || failure.stopped() {
         return;
+    }
+    // Paths are only ever built by joining names read from inside `root`;
+    // refuse anything else outright.
+    if !dir.starts_with(root) {
+        return failure.add(dir, io::Error::other("outside the folder being deleted"));
     }
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(e) => return errors.add(dir, e),
+        Err(e) => return failure.add(dir, e),
     };
 
     let mut files = Vec::new();
     let mut subdirs = Vec::new();
     for entry in entries {
-        let Ok(entry) = entry else { continue };
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => return failure.add(dir, e),
+        };
         let path = entry.path();
         // DirEntry metadata does not follow links.
-        let Ok(meta) = entry.metadata() else {
-            files.push((path, 0));
-            continue;
+        let meta = match entry.metadata() {
+            Ok(meta) => meta,
+            Err(e) => return failure.add(&path, e),
         };
         if meta.file_type().is_symlink() {
             // Junction or symlink: delete the link itself, never what it points to.
@@ -117,7 +182,7 @@ fn remove_dir_tree(dir: &Path, progress: &Progress, errors: &Errors) {
     }
 
     files.par_iter().for_each(|(path, len)| {
-        if progress.cancelled() {
+        if progress.cancelled() || failure.stopped() {
             return;
         }
         match delete_entry(path) {
@@ -125,15 +190,16 @@ fn remove_dir_tree(dir: &Path, progress: &Progress, errors: &Errors) {
                 progress.files.fetch_add(1, Relaxed);
                 progress.bytes.fetch_add(*len, Relaxed);
             }
-            Err(e) => errors.add(path, e),
+            Err(e) => failure.add(path, e),
         }
     });
-    subdirs.par_iter().for_each(|sub| remove_dir_tree(sub, progress, errors));
+    subdirs.par_iter().for_each(|sub| remove_dir_tree(sub, root, progress, failure));
 
     if !progress.cancelled()
+        && !failure.stopped()
         && let Err(e) = delete_entry(dir)
     {
-        errors.add(dir, e);
+        failure.add(dir, e);
     }
 }
 
@@ -311,6 +377,46 @@ mod tests {
         delete_tree(target.to_str().unwrap(), &Progress::default()).unwrap();
         assert!(!target.exists());
         assert!(outside.join("keep.txt").exists(), "junction target must survive");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn no_settings() -> Settings {
+        Settings { recent_days: 14, excludes: Vec::new(), file: None }
+    }
+
+    #[test]
+    fn verify_rechecks_rule_root_and_excludes() {
+        let root = scratch("verify");
+        let project = root.join("app");
+        fs::create_dir_all(project.join("node_modules")).unwrap();
+        fs::write(project.join("package.json"), b"{}").unwrap();
+        let (root_s, hit) = (root.to_str().unwrap(), project.join("node_modules"));
+        let hit = hit.to_str().unwrap();
+        let nobody = inuse::snapshot();
+
+        assert_eq!(verify(hit, root_s, &no_settings(), &nobody), Ok(()));
+        assert!(verify(hit, r"C:\somewhere\else", &no_settings(), &nobody).is_err());
+        let excluded = Settings { excludes: vec![project.to_str().unwrap().into()], ..no_settings() };
+        assert!(verify(hit, root_s, &excluded, &nobody).unwrap_err().contains("excluded"));
+        fs::remove_file(project.join("package.json")).unwrap();
+        assert!(verify(hit, root_s, &no_settings(), &nobody).unwrap_err().contains("no longer"));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn stops_at_the_first_error() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = scratch("locked");
+        let target = root.join("node_modules");
+        fs::create_dir_all(target.join("pkg")).unwrap();
+        fs::write(target.join("pkg").join("held.js"), b"x").unwrap();
+        // Held open with no sharing at all, as an editor or a running tool might.
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(target.join("pkg").join("held.js")).unwrap();
+
+        let err = delete_tree(target.to_str().unwrap(), &Progress::default()).unwrap_err();
+        assert!(err.starts_with("stopped at the first error"), "{err}");
+        assert!(target.join("pkg").join("held.js").exists());
+        drop(held);
         fs::remove_dir_all(&root).unwrap();
     }
 }

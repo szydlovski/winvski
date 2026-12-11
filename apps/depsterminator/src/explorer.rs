@@ -19,6 +19,11 @@ pub fn reveal(path: &str) {
     }
 }
 
+/// Open a text file in Notepad.
+pub fn edit(file: &str) {
+    let _ = std::process::Command::new("notepad.exe").arg(file).spawn();
+}
+
 fn is_drive_root(path: &str) -> bool {
     path.len() <= 3 && path.ends_with(":\\")
 }

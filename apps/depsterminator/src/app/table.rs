@@ -3,7 +3,7 @@
 
 use super::{Depsterminator, SortKey};
 use crate::format;
-use crate::scan::Method;
+use crate::scan::{Method, Protection};
 use crate::theme::*;
 use gpui::{
     Animation, AnimationExt as _, ClickEvent, Context, Div, FontWeight, Hsla, SharedString, Stateful, div, prelude::*,
@@ -18,7 +18,7 @@ const W_CHECK: f32 = 36.;
 const W_KIND: f32 = 116.;
 const W_AGE: f32 = 128.;
 const W_SIZE: f32 = 92.;
-const W_REVEAL: f32 = 36.;
+const W_REVEAL: f32 = 64.;
 /// Projects untouched this long are flagged in the age column.
 const STALE_DAYS: i64 = 180;
 
@@ -80,6 +80,10 @@ impl Depsterminator {
             .child(
                 chip("clear-selection", "Clear selection")
                     .on_click(cx.listener(|app, _: &ClickEvent, _, cx| app.clear_selection(cx))),
+            )
+            .child(
+                chip("settings", "Excludes & settings")
+                    .on_click(cx.listener(|app, _: &ClickEvent, _, cx| app.edit_settings(cx))),
             )
     }
 
@@ -201,7 +205,13 @@ impl Depsterminator {
                     app.set_hover(None, cx);
                 }
             }))
-            .child(div().flex().flex_none().w(px(W_CHECK)).items_center().child(checkbox(hit.selected, false)))
+            .child(div().flex().flex_none().w(px(W_CHECK)).items_center().map(|d| {
+                if matches!(hit.protection, Some(Protection::InUse(_))) {
+                    d.child(div().font_family(ICONS).text_size(px(12.)).text_color(color(DANGER)).child(glyph::LOCK))
+                } else {
+                    d.child(checkbox(hit.selected, false))
+                }
+            }))
             .child(
                 div()
                     .flex()
@@ -224,6 +234,7 @@ impl Depsterminator {
                     })
                     .child(div().flex_shrink().min_w_0().overflow_hidden().text_ellipsis().child(hit.project.clone()))
                     .child(div().flex_none().text_color(color(DIM)).child(format!("\\{}", hit.folder)))
+                    .when_some(hit.protection.as_ref(), |d, p| d.child(protection_badge(p)))
                     .when(deleting_now, |d| {
                         d.child(
                             div()
@@ -269,8 +280,26 @@ impl Depsterminator {
                     .text_color(color(if hit.size >= 1 << 30 { TEXT } else { TEXT_SOFT }))
                     .child(format::bytes(hit.size)),
             )
-            .child(div().flex().flex_none().w(px(W_REVEAL)).justify_end().when(hovered, |d| {
+            .child(div().flex().flex_none().gap(px(4.)).w(px(W_REVEAL)).justify_end().when(hovered, |d| {
                 d.child(
+                    div()
+                        .id(("exclude", hit.id as usize))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(24.))
+                        .rounded(px(5.))
+                        .font_family(ICONS)
+                        .text_size(px(12.))
+                        .text_color(color(MUTED))
+                        .hover(|s| s.bg(alpha(WHITE, 0.08)).text_color(color(TEXT)))
+                        .on_click(cx.listener(move |app, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            app.exclude_project(ix, cx);
+                        }))
+                        .child(glyph::BLOCK),
+                )
+                .child(
                     div()
                         .id(("reveal", hit.id as usize))
                         .flex()
@@ -420,16 +449,28 @@ impl Depsterminator {
         let (text, tint): (SharedString, Hsla) = if let Some((text, is_error)) = &self.status {
             (text.clone(), color(if *is_error { WARN } else { OK }))
         } else if let Some(hit) = self.hover.and_then(|ix| self.hits.get(ix)) {
+            let why = match &hit.protection {
+                Some(Protection::InUse(who)) => format!("  ·  in use by {who}: close it and rescan to delete"),
+                Some(Protection::Recent) => format!(
+                    "  ·  touched in the last {} days: left out of bulk selection, click to pick it anyway",
+                    self.settings.recent_days
+                ),
+                None => String::new(),
+            };
             let text = match &hit.error {
                 Some(e) => format!("{}  ·  {}", hit.path(), e),
-                None => {
-                    format!("{}  ·  {}  ·  {} files", hit.path(), format::bytes(hit.size), format::count(hit.files))
-                }
+                None => format!(
+                    "{}  ·  {}  ·  {} files{why}",
+                    hit.path(),
+                    format::bytes(hit.size),
+                    format::count(hit.files)
+                ),
             };
-            (text.into(), color(if hit.error.is_some() { WARN } else { MUTED }))
+            let tint = if hit.error.is_some() || hit.protection.is_some() { WARN } else { MUTED };
+            (text.into(), color(tint))
         } else if self.result.is_some() && !self.hits.is_empty() {
             (
-                "Click rows to select  ·  Shift+click for a range  ·  Ctrl+A all  ·  type to filter  ·  Esc clears"
+                "Click rows to select  ·  Shift+click for a range  ·  Ctrl+A all  ·  type to filter  ·  hover a row: ⊘ excludes its project"
                     .into(),
                 color(DIM),
             )
@@ -492,6 +533,21 @@ fn checkbox(checked: bool, partial: bool) -> Div {
             d.border_color(color(BORDER_HOVER))
         }
     })
+}
+
+fn protection_badge(p: &Protection) -> Div {
+    let (tint, text) = match p {
+        Protection::InUse(who) => (DANGER, format!("in use: {}", who.split(" (").next().unwrap_or(who))),
+        Protection::Recent => (WARN, "recent".to_string()),
+    };
+    div()
+        .flex_none()
+        .px(px(6.))
+        .rounded(px(4.))
+        .bg(alpha(tint, 0.12))
+        .text_size(px(10.5))
+        .text_color(color(tint))
+        .child(text)
 }
 
 fn kind_pill(kind: &'static str) -> Div {

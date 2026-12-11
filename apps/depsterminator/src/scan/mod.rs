@@ -6,6 +6,7 @@ mod mft;
 mod walk;
 
 use crate::rules;
+use crate::settings::{self, Settings};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -83,6 +84,16 @@ pub struct Hit {
     pub touched: i64,
     pub selected: bool,
     pub error: Option<String>,
+    /// Why this folder should not be deleted right now, if anything.
+    pub protection: Option<Protection>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum Protection {
+    /// A running process has its program or a loaded DLL in here. Never deletable.
+    InUse(String),
+    /// The project was touched within the recent-days setting. Left out of bulk selection.
+    Recent,
 }
 
 impl Hit {
@@ -97,21 +108,21 @@ pub fn join(dir: &str, name: &str) -> String {
 
 /// Scan `root`: a drive (`C:\`, MFT first, walk as the fallback) or any
 /// folder (walk only).
-pub fn scan(root: &str, progress: &Progress) -> (Vec<Hit>, Method) {
+pub fn scan(root: &str, settings: &Settings, progress: &Progress) -> (Vec<Hit>, Method) {
     let is_drive = root.len() == 3 && root.ends_with(":\\");
     if is_drive && let Ok(recs) = mft::scan(root, progress) {
-        return (find_hits(&recs, mft::ROOT_RECORD, root), Method::Mft);
+        return (find_hits(&recs, mft::ROOT_RECORD, root, settings), Method::Mft);
     }
     progress.reset();
-    let recs = walk::scan(root, progress);
+    let recs = walk::scan(root, settings, progress);
     if progress.cancelled() {
         return (Vec::new(), Method::Walk);
     }
-    (find_hits(&recs, 0, root), Method::Walk)
+    (find_hits(&recs, 0, root, settings), Method::Walk)
 }
 
 /// Apply the rules to a scanned volume or folder whose top record is `root`.
-pub fn find_hits(recs: &[Rec], root: usize, root_path: &str) -> Vec<Hit> {
+pub fn find_hits(recs: &[Rec], root: usize, root_path: &str, settings: &Settings) -> Vec<Hit> {
     let n = recs.len();
     let has_parent = |i: usize, r: &Rec| i != root && r.linked && (r.parent as usize) < n;
 
@@ -139,8 +150,36 @@ pub fn find_hits(recs: &[Rec], root: usize, root_path: &str) -> Vec<Hit> {
     let name = |i: usize| recs[i].name.as_deref().unwrap_or("");
     let any_child = |p: usize, pattern: &str| children(p).any(|c| rules::matches(pattern, name(c)));
 
-    // Search the folders breadth-first, never entering links, protected
-    // folders or the hits themselves.
+    // Excluded folders, found by following each pattern down from the root.
+    let mut excluded = vec![false; n];
+    let root_comps = settings::components(root_path);
+    for pattern in &settings.excludes {
+        let pat = settings::components(pattern);
+        let shared = pat.len().min(root_comps.len());
+        if !pat[..shared].iter().zip(&root_comps).all(|(p, c)| settings::component_matches(p, c)) {
+            continue; // elsewhere
+        }
+        if pat.len() <= root_comps.len() {
+            return Vec::new(); // the whole scan root is excluded
+        }
+        let mut frontier = vec![root];
+        for p in &pat[root_comps.len()..] {
+            frontier = frontier
+                .into_iter()
+                .flat_map(|d| {
+                    children(d)
+                        .filter(|&c| recs[c].is_dir && settings::component_matches(p, name(c)))
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+        }
+        for f in frontier {
+            excluded[f] = true;
+        }
+    }
+
+    // Search the folders breadth-first, never entering links, protected or
+    // excluded folders, or the hits themselves.
     let mut order = vec![root];
     let mut walked = vec![false; n];
     walked[root] = true;
@@ -151,7 +190,7 @@ pub fn find_hits(recs: &[Rec], root: usize, root_path: &str) -> Vec<Hit> {
         i += 1;
         for c in children(d) {
             let r = &recs[c];
-            if !r.is_dir || r.is_link || walked[c] {
+            if !r.is_dir || r.is_link || walked[c] || excluded[c] {
                 continue;
             }
             let dir_name = name(c);
@@ -222,8 +261,11 @@ pub fn find_hits(recs: &[Rec], root: usize, root_path: &str) -> Vec<Hit> {
                 touched: filetime_to_unix(touched),
                 selected: false,
                 error: None,
+                protection: None,
             }
         })
+        // Belt and braces: the same check the deleter makes.
+        .filter(|h| !settings.is_excluded(&h.path()))
         .collect()
 }
 
@@ -235,6 +277,10 @@ pub fn filetime_to_unix(ft: u64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn none() -> Settings {
+        Settings { recent_days: 14, excludes: Vec::new(), file: None }
+    }
 
     fn rec(name: &str, parent: u32, is_dir: bool, size: u64, mtime: u64) -> Rec {
         Rec { name: Some(name.into()), parent, is_dir, size, mtime, linked: true, ..Rec::default() }
@@ -260,7 +306,7 @@ mod tests {
             rec("node_modules", 12, true, 0, 0),        // 13 (protected)
             rec("package.json", 12, false, 1, 0),       // 14
         ];
-        let hits = find_hits(&v, 0, "C:\\");
+        let hits = find_hits(&v, 0, "C:\\", &none());
         let got: Vec<_> = hits.iter().map(|h| (h.path(), h.kind, h.size, h.files)).collect();
         assert_eq!(
             got,
@@ -273,6 +319,23 @@ mod tests {
     }
 
     #[test]
+    fn excludes_prune_subtrees() {
+        let v = vec![
+            rec("C:\\", 0, true, 0, 0),
+            rec("dev", 0, true, 0, 0),
+            rec("package.json", 1, false, 1, 0),
+            rec("node_modules", 1, true, 0, 0),
+            rec("keep", 0, true, 0, 0),
+            rec("__pycache__", 4, true, 0, 0),
+        ];
+        let settings = Settings { excludes: vec!["c:\\KEEP".into()], ..none() };
+        let hits = find_hits(&v, 0, "C:\\", &settings);
+        assert_eq!(hits.iter().map(|h| h.path()).collect::<Vec<_>>(), vec!["C:\\dev\\node_modules"]);
+        let everything = Settings { excludes: vec!["C:".into()], ..none() };
+        assert!(find_hits(&v, 0, "C:\\", &everything).is_empty());
+    }
+
+    #[test]
     fn links_are_not_followed() {
         let mut v = vec![
             rec("D:\\", 0, true, 0, 0),
@@ -282,7 +345,7 @@ mod tests {
             rec("huge.bin", 3, false, 1 << 40, 0),
         ];
         v[3].is_link = true;
-        let hits = find_hits(&v, 0, "D:\\");
+        let hits = find_hits(&v, 0, "D:\\", &none());
         assert_eq!((hits.len(), hits[0].size), (1, 0));
     }
 }

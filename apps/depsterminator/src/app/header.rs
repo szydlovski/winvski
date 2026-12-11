@@ -3,7 +3,7 @@
 use super::Depsterminator;
 use crate::drives::Drive;
 use crate::format;
-use crate::scan::Method;
+use crate::scan::{Method, Protection};
 use crate::theme::*;
 use gpui::{ClickEvent, Context, Div, FontWeight, Stateful, WindowControlArea, div, prelude::*, px, relative};
 use std::sync::atomic::Ordering::Relaxed;
@@ -126,6 +126,16 @@ impl Depsterminator {
                 ("Folders", format::count(self.hits.len() as u64)),
                 ("Files", format::count(self.hits.iter().map(|h| h.files).sum())),
             ];
+            let in_use = self.hits.iter().filter(|h| matches!(h.protection, Some(Protection::InUse(_)))).count();
+            let recent = self.hits.iter().filter(|h| h.protection == Some(Protection::Recent)).count();
+            stats.push((
+                "Protected",
+                if self.checking_use {
+                    format!("{recent} recent · checking programs…")
+                } else {
+                    format!("{in_use} in use · {recent} recent")
+                },
+            ));
             if !self.filter.is_empty() {
                 stats.push(("Matching filter", format!("{} · {}", format::count(shown), format::bytes(shown_bytes))));
             }

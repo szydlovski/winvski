@@ -5,6 +5,7 @@
 
 use super::{Progress, Rec};
 use crate::rules;
+use crate::settings::Settings;
 use rayon::prelude::*;
 use std::collections::VecDeque;
 use std::fs;
@@ -20,9 +21,9 @@ struct Dir {
     dirs: Vec<Dir>,
 }
 
-pub fn scan(root: &str, progress: &Progress) -> Vec<Rec> {
+pub fn scan(root: &str, settings: &Settings, progress: &Progress) -> Vec<Rec> {
     let mtime = fs::metadata(root).map(|m| last_write(&m)).unwrap_or(0);
-    let top = scan_dir(Path::new(root), root.into(), mtime, true, progress);
+    let top = scan_dir(Path::new(root), root.into(), mtime, true, settings, progress);
 
     // Flatten breadth-first; the root is record 0.
     let mut recs = vec![Rec { name: Some(top.name.clone()), is_dir: true, mtime, ..Rec::default() }];
@@ -48,7 +49,7 @@ pub fn scan(root: &str, progress: &Progress) -> Vec<Rec> {
     recs
 }
 
-fn scan_dir(path: &Path, name: Box<str>, mtime: u64, at_root: bool, progress: &Progress) -> Dir {
+fn scan_dir(path: &Path, name: Box<str>, mtime: u64, at_root: bool, settings: &Settings, progress: &Progress) -> Dir {
     let mut files = Vec::new();
     let mut subdirs = Vec::new();
     let mut links = Vec::new();
@@ -65,7 +66,7 @@ fn scan_dir(path: &Path, name: Box<str>, mtime: u64, at_root: bool, progress: &P
         } else if !dir {
             let keep = rules::is_marker(&name).then(|| name.into());
             files.push((keep, if link { 0 } else { meta.len() }, time));
-        } else if !rules::is_protected(&name, at_root) {
+        } else if !rules::is_protected(&name, at_root) && !settings.is_excluded(&path.join(&name).to_string_lossy()) {
             subdirs.push((name.into_boxed_str(), time));
         }
     }
@@ -74,7 +75,7 @@ fn scan_dir(path: &Path, name: Box<str>, mtime: u64, at_root: bool, progress: &P
     progress.dirs.fetch_add(1, Relaxed);
 
     let mut dirs: Vec<Dir> =
-        subdirs.into_par_iter().map(|(n, t)| scan_dir(&path.join(&*n), n, t, false, progress)).collect();
+        subdirs.into_par_iter().map(|(n, t)| scan_dir(&path.join(&*n), n, t, false, settings, progress)).collect();
     dirs.extend(links);
     Dir { name, mtime, is_link: false, files, dirs }
 }

@@ -5,8 +5,10 @@ mod delete;
 mod drives;
 mod explorer;
 mod format;
+mod inuse;
 mod rules;
 mod scan;
+mod settings;
 mod theme;
 
 use gpui::{App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};

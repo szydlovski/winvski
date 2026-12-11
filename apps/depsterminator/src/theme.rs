@@ -34,6 +34,8 @@ pub mod glyph {
     pub const SORT_UP: &str = "\u{E70E}";
     pub const DELETE: &str = "\u{E74D}";
     pub const WARNING: &str = "\u{E7BA}";
+    pub const LOCK: &str = "\u{E72E}";
+    pub const BLOCK: &str = "\u{E733}";
 }
 
 pub fn color(hex: u32) -> Hsla {

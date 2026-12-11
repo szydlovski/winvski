@@ -7,7 +7,9 @@ use crate::delete;
 use crate::drives::{self, Drive};
 use crate::explorer;
 use crate::format;
-use crate::scan::{self, Hit, Method, Progress};
+use crate::inuse;
+use crate::scan::{self, Hit, Method, Progress, Protection};
+use crate::settings::Settings;
 use crate::theme::{self, BG, TEXT, color};
 use gpui::{Context, FocusHandle, KeyDownEvent, Render, SharedString, Window, div, prelude::*};
 use std::sync::Arc;
@@ -53,6 +55,10 @@ pub struct Depsterminator {
     status_generation: u64,
     /// Unix seconds, refreshed per render, for the age column.
     now: i64,
+    /// Excludes and the recent-days threshold; re-read before every scan.
+    settings: Settings,
+    /// Looking for running programs that use the hits.
+    checking_use: bool,
 }
 
 struct Scanning {
@@ -103,6 +109,8 @@ impl Depsterminator {
             status: None,
             status_generation: 0,
             now: unix_now(),
+            settings: Settings::load(),
+            checking_use: false,
         }
     }
 
@@ -124,14 +132,16 @@ impl Depsterminator {
         self.hover = None;
         self.anchor = None;
         self.armed = false;
+        self.settings = Settings::load();
 
         let progress = Arc::new(Progress::default());
         self.scanning = Some(Scanning { progress: progress.clone(), started: Instant::now() });
 
         let root = drive.root.clone();
+        let settings = self.settings.clone();
         let scan = cx.background_spawn({
             let progress = progress.clone();
-            async move { scan::scan(&root, &progress) }
+            async move { scan::scan(&root, &settings, &progress) }
         });
         cx.spawn(async move |this, cx| {
             let (hits, method) = scan.await;
@@ -156,8 +166,43 @@ impl Depsterminator {
         let Some(scanning) = self.scanning.take() else { return };
         self.result = Some(ScanResult { method, elapsed: scanning.started.elapsed(), root });
         self.hits = hits;
+        let recent = unix_now() - self.settings.recent_days * 86_400;
+        for h in &mut self.hits {
+            if h.touched >= recent {
+                h.protection = Some(Protection::Recent);
+            }
+        }
         self.refresh_view();
+        self.check_in_use(cx);
         cx.notify();
+    }
+
+    /// Mark hits that a running program has its executable or a DLL in.
+    fn check_in_use(&mut self, cx: &mut Context<Self>) {
+        if self.hits.is_empty() {
+            return;
+        }
+        self.checking_use = true;
+        let paths: Vec<(u32, String)> = self.hits.iter().map(|h| (h.id, h.path())).collect();
+        let work = cx.background_spawn(async move {
+            let running = inuse::snapshot();
+            paths.into_iter().filter_map(|(id, path)| running.user_of(&path).map(|who| (id, who))).collect::<Vec<_>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let found = work.await;
+            this.update(cx, |app, cx| {
+                app.checking_use = false;
+                for (id, who) in found {
+                    if let Some(h) = app.hits.iter_mut().find(|h| h.id == id) {
+                        h.protection = Some(Protection::InUse(who));
+                        h.selected = false;
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn cancel_scan(&mut self, cx: &mut Context<Self>) {
@@ -245,12 +290,20 @@ impl Depsterminator {
             return;
         }
         let Some(&ix) = self.view.get(pos) else { return };
+        if let Some(Protection::InUse(who)) = &self.hits[ix].protection {
+            let text = format!("In use by {who}. Close it and rescan to delete this folder.");
+            self.flash(text, true, cx);
+            return;
+        }
         match self.anchor.filter(|_| shift) {
             Some(anchor) => {
+                // Ranges are bulk selection: protected rows are left out.
                 let value = self.hits[self.view[anchor]].selected;
                 let (lo, hi) = (anchor.min(pos), anchor.max(pos));
                 for &i in &self.view[lo..=hi] {
-                    self.hits[i].selected = value;
+                    if self.hits[i].protection.is_none() || !value {
+                        self.hits[i].selected = value;
+                    }
                 }
             }
             None => {
@@ -262,17 +315,21 @@ impl Depsterminator {
         cx.notify();
     }
 
+    /// Every visible row that bulk selection may pick is selected.
     fn all_visible_selected(&self) -> bool {
-        !self.view.is_empty() && self.view.iter().all(|&i| self.hits[i].selected)
+        let mut bulk = self.view.iter().map(|&i| &self.hits[i]).filter(|h| h.protection.is_none()).peekable();
+        bulk.peek().is_some() && bulk.all(|h| h.selected)
     }
 
+    /// Select every visible unprotected row, or clear the visible selection.
     fn toggle_all(&mut self, cx: &mut Context<Self>) {
         if self.deleting.is_some() {
             return;
         }
         let value = !self.all_visible_selected();
         for &i in &self.view {
-            self.hits[i].selected = value;
+            let h = &mut self.hits[i];
+            h.selected = value && h.protection.is_none();
         }
         self.disarm();
         cx.notify();
@@ -289,7 +346,7 @@ impl Depsterminator {
         }
         for &i in &self.view {
             let h = &mut self.hits[i];
-            h.selected = h.touched > 0 && h.touched < cutoff;
+            h.selected = h.protection.is_none() && h.touched > 0 && h.touched < cutoff;
         }
         self.disarm();
         let n = self.view.iter().filter(|&&i| self.hits[i].selected).count();
@@ -342,10 +399,17 @@ impl Depsterminator {
     }
 
     fn start_delete(&mut self, cx: &mut Context<Self>) {
-        let batch: Vec<(u32, String)> = self.hits.iter().filter(|h| h.selected).map(|h| (h.id, h.path())).collect();
+        let batch: Vec<(u32, String)> = self
+            .hits
+            .iter()
+            .filter(|h| h.selected && !matches!(h.protection, Some(Protection::InUse(_))))
+            .map(|h| (h.id, h.path()))
+            .collect();
+        let Some(scan_root) = self.result.as_ref().map(|r| r.root.clone()) else { return };
         if batch.is_empty() {
             return;
         }
+        let settings = self.settings.clone();
         let total_bytes = self.selection().1;
         let progress = Arc::new(delete::Progress::default());
         self.deleting = Some(Deleting { progress: progress.clone(), batch: batch.clone(), total_bytes });
@@ -354,13 +418,18 @@ impl Depsterminator {
         let work = cx.background_spawn({
             let progress = progress.clone();
             async move {
+                // What is running now, not when the scan finished.
+                let running = inuse::snapshot();
                 let mut results = Vec::with_capacity(batch.len());
                 for (i, (id, path)) in batch.into_iter().enumerate() {
                     if progress.cancel.load(Relaxed) {
                         break;
                     }
                     progress.current.store(i, Relaxed);
-                    results.push((id, delete::delete_tree(&path, &progress)));
+                    // Re-check right before deleting; a failed folder is reported and skipped.
+                    let result = delete::verify(&path, &scan_root, &settings, &running)
+                        .and_then(|()| delete::delete_tree(&path, &progress));
+                    results.push((id, result));
                 }
                 results
             }
@@ -411,9 +480,10 @@ impl Depsterminator {
         let (text, is_error) = match (failed, cancelled) {
             (0, false) => (format!("Deleted {gone} folders, freed {freed}"), false),
             (_, true) => (format!("Stopped. Deleted {gone} folders, freed {freed}"), true),
-            (n, _) => {
-                (format!("Deleted {gone}, freed {freed}. {n} could not be fully deleted (see rows marked ⚠)"), true)
-            }
+            (n, _) => (
+                format!("Deleted {gone}, freed {freed}. {n} left alone or stopped early: hover the ⚠ rows for why"),
+                true,
+            ),
         };
         self.flash(text, is_error, cx);
     }
@@ -436,6 +506,36 @@ impl Depsterminator {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Add the project of row `ix` to the excludes and drop its rows.
+    fn exclude_project(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if self.deleting.is_some() {
+            return;
+        }
+        let Some(project) = self.hits.get(ix).map(|h| h.project.clone()) else { return };
+        match self.settings.add_exclude(&project) {
+            Ok(()) => {
+                let settings = &self.settings;
+                self.hits.retain(|h| !settings.is_excluded(&h.path()));
+                self.hover = None;
+                self.refresh_view();
+                self.flash(format!("Excluded {project}. Remove it from the settings file to undo."), false, cx);
+            }
+            Err(e) => self.flash(format!("Could not save the exclude: {e}"), true, cx),
+        }
+    }
+
+    /// Open the settings file in Notepad; changes apply on the next scan.
+    fn edit_settings(&mut self, cx: &mut Context<Self>) {
+        let file = Settings::load().file;
+        match file {
+            Some(file) => {
+                explorer::edit(&file.to_string_lossy());
+                self.flash("Editing settings in Notepad. Changes apply on the next scan.", false, cx);
+            }
+            None => self.flash("No settings file: APPDATA is not set.", true, cx),
+        }
     }
 
     fn reveal(&self, ix: usize) {

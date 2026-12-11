@@ -44,12 +44,31 @@ are never searched because what lives there belongs to installed software (delet
 root, and `AppData`, `.git`, `.vscode`, `.cursor`, `.cargo`, `.rustup`, `.nuget`, `.m2`, `.npm`, `scoop` and a few more
 anywhere.
 
+On top of that, your own **excludes** are never scanned, listed or deleted (see [Settings](#settings)). By
+default they cover `%SystemRoot%`, `C:\Program Files*`, `%ProgramData%`, `%APPDATA%` and `%LOCALAPPDATA%`.
+
 **Last touched** is the newest file in the project folder, *outside* its dependency folders. A fresh `npm install` in a
 two-year-old project doesn't make it look recent.
 
 Reading the raw volume requires **administrator rights**, so the release build asks for elevation (UAC) on launch. If
 the MFT can't be read (no admin, or the drive isn't NTFS), depsterminator falls back to a parallel folder walk. The
 stats bar shows which method ran.
+
+## What it won't let you delete by accident
+
+Every row is checked for two kinds of use, and the reason is shown on the row and in the status bar:
+
+- **In use** (red, with a lock instead of a checkbox): a running program has its executable or a loaded DLL inside the
+  folder, as every process's module list reports it. That catches a dev server's `node.exe` in `node_modules`, a
+  running binary in `target`, a venv's `python.exe`, a native `.node` addon. These rows can't be selected; close the
+  program and rescan.
+- **Recent** (amber): the project was touched within the last `recent_days` (14 by default). Select all, Shift+click
+  ranges and the age quick-selects skip these rows; clicking one row still selects it.
+
+Then, right before each folder is deleted, it is checked again, because the scan may be minutes old. The folder must
+still lie inside the scanned drive or folder, not be excluded, have no junction or symlink anywhere on the way to it,
+still match its detection rule on disk (the `package.json` is still there, say), and no running program may have
+loaded anything from it. A folder that fails any check is left alone and marked ⚠ with the reason.
 
 ## How it deletes
 
@@ -66,8 +85,27 @@ after a few seconds).
 - **Long paths** work: every path is in `\\?\` form, so the 260-character limit doesn't apply.
 - Folders are deleted in parallel (rayon, per directory and per file). The bar shows the folder being deleted, bytes
   freed and files removed. **Stop** finishes the current file and stops.
+- A folder **stops at its first error** (a file held open, say): nothing is retried, the rest of that folder is left as
+  it is, and deletion moves on to the next folder. The row stays in the list with a ⚠ and the error in the status bar.
 
-Folders that couldn't be fully deleted (a file in use, say) stay in the list with a ⚠ and the reason in the status bar.
+## Settings
+
+One small text file, `%APPDATA%\winvski\depsterminator\settings.txt`, written with defaults on first run and re-read
+on every scan. **Excludes & settings** opens it in Notepad; the ⊘ button on a row adds that row's project to it.
+
+```ini
+# Projects touched within this many days are marked 'recent'.
+recent_days = 14
+
+# Folders never scanned, listed or deleted. %VARIABLES% are expanded;
+# a * inside a name matches anything (C:\Program Files* covers both).
+exclude = %SystemRoot%
+exclude = C:\Program Files*
+exclude = %ProgramData%
+exclude = %APPDATA%
+exclude = %LOCALAPPDATA%
+exclude = D:\work\client-x
+```
 
 ## Build
 
@@ -101,11 +139,13 @@ exe.
 | **Scan** / **Rescan** (or F5) | Find dependency folders on the selected drive (**Cancel** while running) |
 | Click a column header | Sort by project, kind, last touched or size (click again to reverse) |
 | Type anywhere | Filter rows by path or kind (Esc clears, Ctrl+Backspace too) |
-| Click a row | Select or deselect it |
-| Shift+click a row | Select or deselect the range from the last clicked row |
-| Header checkbox, or Ctrl+A | Select or deselect every visible row |
-| **30 days** / **90 days** / **6 months** / **1 year** | Select exactly the visible rows whose project is older than that |
+| Click a row | Select or deselect it (not possible for rows in use) |
+| Shift+click a row | Select or deselect the range from the last clicked row, skipping protected rows |
+| Header checkbox, or Ctrl+A | Select every visible unprotected row, or deselect all visible rows |
+| **30 days** / **90 days** / **6 months** / **1 year** | Select exactly the visible unprotected rows whose project is older than that |
 | Hover a row → folder button | Show the folder in Explorer |
+| Hover a row → ⊘ button | Exclude that project from now on |
+| **Excludes & settings** | Open the settings file in Notepad (applies on the next scan) |
 | **Delete**, then **Click again** | Delete the selected folders permanently |
 
 ## Code layout
@@ -114,6 +154,8 @@ exe.
 src/
   main.rs          window setup
   rules.rs         the detection table, protected folders, name patterns
+  settings.rs      settings file: excludes, recent days
+  inuse.rs         which running programs have files loaded from a folder
   app/
     mod.rs         state, actions (scan, sort, filter, select, delete)
     header.rs      title bar, drive picker, scan button, stats strip
@@ -122,7 +164,8 @@ src/
     mod.rs         records, rule matching, sizes and project ages
     mft.rs         NTFS MFT reader (from rustree, plus times and junctions)
     walk.rs        parallel directory walk (rayon)
-  delete.rs        parallel delete: POSIX semantics, no link following, long paths
+  delete.rs        pre-delete checks; parallel delete: POSIX semantics, no link following,
+                   long paths, stop at first error
   drives.rs        drive enumeration (Win32), folder cards
   explorer.rs      reveal paths in Explorer
   theme.rs         colors, fonts, icons
@@ -135,7 +178,10 @@ src/
   files wastes a lot of cluster slack).
 - A file with several hard links is counted once. pnpm's store hard-links packages into every project, so deleting one
   project's `node_modules` frees less than its size if other projects share the same packages.
-- The protected-folder list is a guess at where installed software keeps its own dependencies. Anything outside it that
-  matches a rule is listed, so look before deleting.
+- The protected-folder list and the default excludes are a guess at where installed software keeps its own
+  dependencies. Anything outside them that matches a rule is listed, so look before deleting.
+- "In use" means a program has an executable or DLL loaded from the folder. A program that only has ordinary files
+  open there (an editor, a file watcher) isn't detected up front; deleting that folder stops at the first file it
+  can't remove.
 - Windows only. The UI uses Segoe Fluent Icons and Cascadia Mono (both ship with Windows 11), and Inter if it's
   installed.
