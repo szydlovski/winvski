@@ -144,35 +144,12 @@
     .counter span { font-family: var(--mono); font-size: 12px; color: var(--dim); }
     .counter strong { font-family: var(--mono); font-size: 28px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 
-    /* App: bento */
-    .bento { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: minmax(190px, auto); gap: 14px; margin-top: 40px; }
-    .tile { position: relative; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); padding: 26px; overflow: hidden; display: flex; flex-direction: column; }
-    .tile h3 { font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
-    .tile p { color: var(--muted); font-size: 14px; line-height: 1.55; margin: 6px 0 22px; max-width: 34ch; }
-    .tile .art { margin-top: auto; }
-    .tile.full { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; gap: 24px; }
-    .tile.full p { margin-bottom: 0; }
-    .tile.full .art { margin-top: 0; }
-    .tile.size { grid-row: span 2; justify-content: space-between; background: radial-gradient(420px 260px at 20% 100%, rgb(99 91 255 / .28), transparent 70%), var(--surface); }
-    .tile.size .num { font-size: 120px; line-height: .85; font-weight: 700; letter-spacing: -.06em; }
-    .tile.size .num small { font-size: 44px; letter-spacing: -.03em; color: var(--muted); margin-left: 6px; }
-    .exe { display: inline-flex; align-items: center; gap: 12px; padding: 10px 14px 10px 10px; border-radius: 10px; background: rgb(255 255 255 / .05); font-family: var(--mono); font-size: 13px; align-self: flex-start; }
-    .exe .logo { transform: scale(1.3); margin: 0 4px; }
-    .tile.wide { grid-column: span 2; }
-    .crumbs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; }
-    .crumbs span { padding: 6px 10px; border-radius: 7px; background: rgb(255 255 255 / .05); color: var(--soft); }
-    .crumbs span:last-child { background: rgb(99 91 255 / .2); color: var(--text); box-shadow: inset 0 0 0 1px rgb(99 91 255 / .5); }
-    .crumbs i { color: var(--dim); font-style: normal; }
-    .swatches { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--soft); }
-    .swatches span { display: inline-flex; align-items: center; gap: 7px; }
-    .swatches span::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
-    .reveal { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 6px 0 12px; border-radius: 8px; background: rgb(255 255 255 / .05); font-size: 13px; }
-    .reveal .n { flex: 1; }
-    .reveal .btn-mini { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; background: rgb(255 255 255 / .1); color: var(--text); }
-    .modes { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 12px; }
-    .modes span { padding: 5px 10px; border-radius: 999px; background: rgb(255 255 255 / .05); color: var(--soft); }
-    .modes span:first-child { background: rgb(0 212 255 / .12); color: var(--accent-2); }
-    .modes i { color: var(--dim); font-style: normal; }
+    /* App: a big figure and three lines, no cards */
+    .app { display: grid; grid-template-columns: auto 1fr; gap: 72px; align-items: center; max-width: 920px; margin-inline: auto; }
+    .big { font-size: 180px; line-height: .8; font-weight: 700; letter-spacing: -.07em; background: linear-gradient(160deg, #fff 30%, var(--accent) 75%, var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .big small { font-size: 56px; letter-spacing: -.03em; margin-left: 8px; }
+    .points { list-style: none; padding: 0; margin-top: 24px; display: grid; gap: 12px; font-size: 16px; color: var(--muted); }
+    .points b { color: var(--text); font-weight: 600; }
 
     /* Closing CTA: download and build side by side */
     .cta { position: relative; overflow: hidden; border-radius: 24px; padding: 72px 56px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; }
@@ -201,10 +178,8 @@
       .lane .track { grid-column: 1 / -1; grid-row: 2; height: 28px; }
       .how, .cta { grid-template-columns: 1fr; gap: 40px; }
       .cta { padding: 48px 24px; }
-      .bento { grid-template-columns: 1fr; }
-      .tile.size, .tile.wide { grid-row: auto; grid-column: auto; }
-      .tile.full { flex-direction: column; align-items: flex-start; }
-      .tile.size .num { font-size: 88px; }
+      .app { grid-template-columns: 1fr; gap: 28px; }
+      .big { font-size: 120px; }
       .nav-links a:not(:last-child) { display: none; }
       .thread { height: 72px; }
     }
@@ -221,7 +196,7 @@
       <div class="nav-links">
         <a href="#speed">Speed</a>
         <a href="#how">How</a>
-        <a href="#app">App</a>
+        
         <a href="https://github.com/szydlovski/rustree">GitHub</a>
       </div>
     </nav>
@@ -261,12 +236,12 @@
 
       <section class="speed" id="speed">
         <h2>Your whole drive, <span class="soft">before you finish reading this.</span></h2>
-        <p class="lede">Same machine, same 1.7 TB drive, 7.6 million files.</p>
+        <p class="lede">1.7 TB, 7.6 million files.</p>
         <div class="race" id="race">
           <div class="lane us" data-s="6"><span>rustree</span><div class="track"><div class="fill"></div></div><span class="time">0.0 s</span></div>
           <div class="lane" data-s="10"><span>WizTree</span><div class="track"><div class="fill"></div></div><span class="time">0.0 s</span></div>
           <div class="lane" data-s="60"><span>Folder walk</span><div class="track"><div class="fill"></div></div><span class="time">0.0 s</span></div>
-          <div class="race-foot"><span>Played back 5× faster · NVMe, warm cache</span><button class="replay" id="replay" type="button">↻ Replay</button></div>
+          <div class="race-foot"><span>5× speed</span><button class="replay" id="replay" type="button">↻ Replay</button></div>
         </div>
       </section>
 
@@ -275,11 +250,10 @@
       <section class="how" id="how">
         <div>
           <h2>It skips the folders <span class="soft">and reads the table.</span></h2>
-          <p class="lede">Every NTFS drive keeps a Master File Table, one record per file. rustree reads it raw.</p>
           <ol class="flow">
-            <li><b>Open the volume</b><p>Opens <code>\\.\C:</code> and finds <code>$MFT</code> through the boot sector.</p></li>
-            <li><b>Parse on every core</b><p>4 MiB chunks, each core with its own slice of memory. No locks.</p></li>
-            <li><b>Draw the tree</b><p>Parent links become folders, sizes roll up, GPUI paints the treemap.</p></li>
+            <li><b>Open the volume</b><p>Read <code>$MFT</code> raw.</p></li>
+            <li><b>Parse on every core</b><p>4 MiB chunks, no locks.</p></li>
+            <li><b>Draw the treemap</b><p>On the GPU, with GPUI.</p></li>
           </ol>
         </div>
         <div class="pipe" id="pipe" aria-hidden="true">
@@ -292,39 +266,15 @@
 
       <div class="thread" aria-hidden="true"></div>
 
-      <section id="app">
-        <h2>Small, <span class="soft">and it stays out of your way.</span></h2>
-        <div class="bento">
-          <div class="tile size">
-            <div><h3>One file</h3><p>No installer, no runtime. Rust compiled to a single exe.</p></div>
-            <div>
-              <div class="num">5<small>MB</small></div>
-              <div class="exe" style="margin-top:22px"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>rustree.exe</div>
-            </div>
-          </div>
-          <div class="tile wide">
-            <h3>Zoom into anything</h3>
-            <p>Click a folder to dive in, right-click to climb back out.</p>
-            <div class="art crumbs"><span>C:\</span><i>›</i><span>Users</span><i>›</i><span>AppData</span><i>›</i><span>Local</span><i>›</i><span>Docker</span></div>
-          </div>
-          <div class="tile">
-            <h3>Show in Explorer</h3>
-            <p>Found it? Jump straight there.</p>
-            <div class="art reveal"><span class="n">disk.vhdx</span><span class="mono" style="color:var(--muted);font-size:12px">182 GB</span><span class="btn-mini">↗</span></div>
-          </div>
-          <div class="tile">
-            <h3>Colored by type</h3>
-            <p>Spot the videos and disk images at a glance.</p>
-            <div class="art swatches">
-              <span style="--c:#7C5CFF">video</span><span style="--c:#00B8D9">image</span><span style="--c:#F5A524">archive</span>
-              <span style="--c:#F2555A">binary</span><span style="--c:#22C55E">code</span><span style="--c:#3B82F6">docs</span>
-            </div>
-          </div>
-          <div class="tile full">
-            <div><h3>Works without admin too</h3>
-            <p>No elevation or not NTFS? It falls back to a parallel folder walk and says so.</p></div>
-            <div class="art modes"><span>MFT · ~6 s</span><i>→</i><span>Walk · slower</span></div>
-          </div>
+      <section class="app" id="app">
+        <div class="big">5<small>MB</small></div>
+        <div>
+          <h2>One exe. <span class="soft">Nothing to install.</span></h2>
+          <ul class="points">
+            <li><b>Zoom in</b> with a click, back out with a right-click.</li>
+            <li><b>Show in Explorer</b> for anything you find.</li>
+            <li><b>Colored by type</b>, so the videos stand out.</li>
+          </ul>
         </div>
       </section>
 
@@ -336,7 +286,7 @@
           <div class="actions">
             <a class="btn primary big" href="https://github.com/szydlovski/rustree/releases/latest"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M0 2.2 6.5 1.3v6.3H0zm7.3-1L16 0v7.6H7.3zM0 8.4h6.5v6.3L0 13.8zm7.3 0H16V16l-8.7-1.2z"/></svg>Download for Windows<span class="arrow" aria-hidden="true">→</span></a>
           </div>
-          <p class="meta">v0.1 · Windows 10/11 x64 · 5 MB</p>
+          <p class="meta">Windows 10/11 · 5 MB</p>
         </div>
         <div class="terminal">
           <div class="terminal-bar"><span>or build it</span><button class="copy" id="copy" type="button">Copy</button></div>
