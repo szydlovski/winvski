@@ -14,8 +14,9 @@ Planned:
 
 | Tool        | What it does                                  | Admin |
 | ----------- | --------------------------------------------- | ----- |
-| `hostage`   | hosts file manager (name is a suggestion)     | yes   |
-| `winvski`   | Manager: launches, installs and updates tools | no    |
+| `hostage`       | hosts file manager (name is a suggestion)                 | yes   |
+| `depsterminator` | Finds and deletes `node_modules`, `target` and other build junk | yes   |
+| `winvski`       | Manager: launches, installs and updates tools             | no    |
 
 Ground rules for every tool:
 
@@ -203,6 +204,9 @@ can show.
 
 - One release workflow per app, started by tags like `hostage-v0.1.0`. It builds on `windows-latest`, attaches the
   `.exe` to a GitHub Release, then regenerates and signs `manifest.json` and deploys `site/`.
+- The site lives in `site/` and is deployed to GitHub Pages. The main page (`/`) is the landing page for the
+  winvski manager and the family as a whole, and each tool gets a subpage (`/rustree/`, `/portkilla/`, ...). The
+  design follows rustree's original landing page (`apps/rustree/docs/index.html`).
 - The site is a static page per tool with screenshots and a download button pointing to the same release asset.
 - **Code signing** (Authenticode) is optional at first. Without it, SmartScreen warns on download. Azure Trusted
   Signing is the cheapest option if that warning becomes a problem.
@@ -229,7 +233,7 @@ that ends with one click.
 
 - **Instant file search.** Searches file names across a whole drive as you type, like Everything. The engine already
   exists in rustree.
-- **Build junk sweeper.** Finds every `node_modules`, `target`, `.next`, `dist`, `__pycache__` and `.gradle` folder on a
+- **Build junk sweeper (in progress as `depsterminator`).** Finds every `node_modules`, `target`, `.next`, `dist`, `__pycache__` and `.gradle` folder on a
   drive, with size and last-modified date, and deletes them in bulk. Very useful to developers.
 - **Duplicate finder.** Groups files by size from the MFT, then compares hashes only where sizes match.
 
