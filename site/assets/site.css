@@ -1,6 +1,6 @@
 /* Shared styles for every page of the winvski site.
-   The design comes from rustree's original landing page (apps/rustree/docs/index.html).
-   A page can set --accent and --accent-2 on :root to take its tool's colors. */
+   The layout comes from rustree's original landing page; colours and marks follow the apps (crates/ui).
+   A page sets --accent and --accent-2 on :root to take its tool's gradient. */
 
 :root {
   --bg: #0a0a0a;
@@ -10,7 +10,10 @@
   --text: #ededed;
   --soft: #b5b5b5;
   --muted: #8f8f8f;
-  --dim: #5a5a5a;
+  --dim: #6e6e6e;
+  --danger: #f2555a;
+  --warn: #f5a524;
+  --ok: #22c55e;
   --accent: #635bff;
   --accent-2: #00d4ff;
   --gradient: linear-gradient(90deg, var(--accent), var(--accent-2));
@@ -35,14 +38,13 @@ nav { display: flex; align-items: center; justify-content: space-between; gap: 1
 .nav-links a { transition: color .15s ease-out; }
 .nav-links a:hover { color: var(--text); }
 
-/* Marks: small logos drawn in CSS or SVG */
+/* Marks: each app's shape in its gradient (sprite in site.js). A .tile puts one on a dark square,
+   like the app icons. */
 .mark { flex: none; display: inline-block; width: 16px; height: 16px; }
-.mark svg { display: block; width: 100%; height: 100%; }
-.logo { display: grid; grid-template-columns: 7px 6.5px; grid-template-rows: 8px 5.5px; gap: 1.5px; }
-.logo i { border-radius: 1.5px; background: #635bff; }
-.logo i:first-child { grid-row: span 2; }
-.logo i:nth-child(2) { background: #3a8cff; }
-.logo i:nth-child(3) { background: #00d4ff; }
+svg.mark, .mark svg { display: block; width: 16px; height: 16px; }
+.mark svg { width: 100%; height: 100%; }
+.tile { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: #141414; box-shadow: inset 0 0 0 1px #2a2a2a; }
+.tile svg { width: 55%; height: 55%; }
 
 header.intro { padding: 72px 0 40px; display: flex; align-items: end; justify-content: space-between; gap: 40px; flex-wrap: wrap; }
 h1 { font-size: clamp(32px, 4.4vw, 48px); line-height: 1.1; letter-spacing: -.03em; font-weight: 650; max-width: 18ch; }
@@ -69,16 +71,14 @@ h2 .soft { color: var(--muted); }
 /* Gradient glow outside the button; the face stays white. */
 .btn.primary:hover {
   background: #fff;
-  box-shadow: -8px 4px 28px color-mix(in srgb, var(--accent) 55%, transparent), 8px 4px 28px color-mix(in srgb, var(--accent-2) 40%, transparent);
+  box-shadow: -8px 4px 26px color-mix(in srgb, var(--accent) 45%, transparent), 8px 4px 26px color-mix(in srgb, var(--accent-2) 32%, transparent);
 }
 .btn.secondary { background: rgb(255 255 255 / .06); box-shadow: inset 0 0 0 1px var(--line); }
 .btn.secondary:hover { background: rgb(255 255 255 / .1); }
 .btn.big { height: 52px; padding: 0 24px; font-size: 15px; border-radius: 12px; }
-.btn.soon { color: var(--muted); background: none; box-shadow: inset 0 0 0 1px var(--line); cursor: default; }
-.btn.soon:hover, .btn.soon:active { transform: none; }
 
 /* An app window frame for previews */
-.window { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); overflow: hidden; box-shadow: 0 24px 80px rgb(0 0 0 / .6); }
+.window { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); overflow: hidden; box-shadow: 0 24px 72px rgb(0 0 0 / .55); }
 .titlebar { display: flex; align-items: center; height: 38px; padding: 0 14px; gap: 10px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 600; }
 
 /* A thin line that leads the eye from one part of the page to the next. */
@@ -87,7 +87,7 @@ h2 .soft { color: var(--muted); }
 /* Split: text left, a figure right */
 .how { display: grid; grid-template-columns: 5fr 7fr; gap: 64px; align-items: center; }
 .flow { list-style: none; padding: 0; margin-top: 32px; display: grid; gap: 22px; position: relative; }
-.flow::before { content: ""; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 1px; background: linear-gradient(var(--accent), var(--accent-2)); opacity: .5; }
+.flow::before { content: ""; position: absolute; left: 5px; top: 8px; bottom: 8px; width: 1px; background: linear-gradient(var(--accent), var(--accent-2)); opacity: .45; }
 .flow li { position: relative; padding-left: 30px; }
 .flow li::before { content: ""; position: absolute; left: 0; top: 5px; width: 11px; height: 11px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 2px var(--accent-2); }
 .flow b { font-size: 15px; font-weight: 600; }
@@ -107,12 +107,12 @@ h2 .soft { color: var(--muted); }
 
 /* Closing CTA: download and build side by side */
 .cta { position: relative; overflow: hidden; border-radius: 24px; padding: 72px 56px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; }
-.cta::before { content: ""; position: absolute; width: 700px; height: 500px; left: -200px; bottom: -320px; background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 32%, transparent), transparent); pointer-events: none; }
-.cta::after { content: ""; position: absolute; width: 600px; height: 400px; right: -200px; top: -260px; background: radial-gradient(closest-side, color-mix(in srgb, var(--accent-2) 14%, transparent), transparent); pointer-events: none; }
+.cta::before { content: ""; position: absolute; width: 700px; height: 500px; left: -200px; bottom: -320px; background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 26%, transparent), transparent); pointer-events: none; }
+.cta::after { content: ""; position: absolute; width: 600px; height: 400px; right: -200px; top: -260px; background: radial-gradient(closest-side, color-mix(in srgb, var(--accent-2) 11%, transparent), transparent); pointer-events: none; }
 .cta > * { position: relative; }
 .cta .actions { margin-top: 32px; }
 .cta .meta { font-family: var(--mono); font-size: 12px; color: var(--dim); margin-top: 16px; }
-.terminal { border-radius: 12px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line), 0 20px 60px rgb(0 0 0 / .5); overflow: hidden; }
+.terminal { border-radius: 12px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line), 0 20px 56px rgb(0 0 0 / .45); overflow: hidden; }
 .terminal-bar { display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 8px 0 16px; font-family: var(--mono); font-size: 12px; color: var(--dim); box-shadow: 0 1px 0 var(--line); }
 .copy, .replay { font: inherit; color: var(--muted); background: none; border: 0; padding: 6px 10px; border-radius: 6px; cursor: pointer; transition: background-color .15s ease-out, color .15s ease-out; }
 .copy:hover, .replay:hover { background: rgb(255 255 255 / .06); color: var(--text); }

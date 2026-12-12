@@ -4,21 +4,94 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>depsterminator · winvski</title>
-  <meta name="description" content="Finds node_modules, target and other build junk across a Windows drive and deletes it in bulk. Coming soon.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23F5A524'/%3E%3Cstop offset='1' stop-color='%23F2555A'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='1' y='1' width='30' height='30' rx='8' fill='url(%23g)'/%3E%3Cpath d='M8 10.5h16M13 10.5V8h6v2.5M10 10.5l1.2 13.5h9.6L22 10.5M14 14.5v6M18 14.5v6' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <meta name="description" content="Finds node_modules, target, .venv and other build folders across a Windows drive and deletes the ones you pick. Skips anything in use. One exe. Rust + GPUI.">
+  <link rel="icon" href="../assets/icons/depsterminator.svg">
   <link rel="stylesheet" href="../assets/site.css">
   <style>
-    :root { --accent: #f5a524; --accent-2: #f2555a; }
+    /* depsterminator takes its app's colors: orange into amber. */
+    :root { --accent: #ff7a1a; --accent-2: #ffc247; }
+
+    /* App preview: the main window with sample data */
+    .dt { font-size: 13px; }
+    .dt .titlebar { height: 40px; padding: 0 0 0 16px; font-size: 13px; }
+    .dt-ver { font-family: var(--mono); font-size: 11px; font-weight: 400; color: var(--dim); }
+    .dt-win { margin-left: auto; display: flex; color: var(--dim); }
+    .dt-win span { width: 46px; height: 40px; display: grid; place-items: center; }
+    .dt-win svg { width: 10px; height: 10px; }
+    .dt-head { display: grid; gap: 14px; padding: 28px 20px 20px; }
+    .dt-top { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+    .dt-total { font: 600 34px/1 var(--mono); letter-spacing: -.02em; }
+    .dt-sub { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+    .dt-drive { margin-left: auto; font-size: 12px; color: var(--muted); }
+    .dt-btn { display: inline-flex; align-items: center; height: 32px; padding: 0 16px; border-radius: 8px; font-weight: 600; box-shadow: inset 0 0 0 1px #2a2a2a; }
+    .dt-bar { display: flex; gap: 2px; height: 6px; }
+    .dt-bar i { border-radius: 3px; transition: flex-grow .4s var(--ease); }
+    .dt-bar i:nth-child(1) { background: linear-gradient(90deg, #ff7a1a, #ff9a33); }
+    .dt-bar i:nth-child(2) { background: #b85a1c; }
+    .dt-bar i:nth-child(3) { background: #3a2a1e; }
+    .dt-legend { display: flex; flex-wrap: wrap; gap: 6px 24px; font-size: 12px; color: var(--muted); }
+    .dt-legend b { font-weight: 400; color: var(--text); }
+    .dt-legend span span { margin-left: 6px; font-family: var(--mono); font-size: 11px; color: var(--dim); }
+    .dt-tools { display: flex; align-items: center; gap: 6px; padding: 0 20px 12px; }
+    .dt-tools > span:first-child { margin-right: 4px; font-size: 12px; color: var(--dim); }
+    .dt-seg { padding: 4px 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 12px var(--sans); cursor: pointer; transition: background-color .15s ease-out, color .15s ease-out; }
+    .dt-seg:hover { color: var(--text); }
+    .dt-seg.on { background: #1a1a1a; color: var(--text); }
+    .dt-seg:focus-visible, .dt-row:focus-visible, .dt-del:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .dt-sort { margin-left: auto; margin-right: 10px; font-size: 12px; color: var(--muted); }
+    .dt-filter { display: flex; align-items: center; gap: 8px; width: 240px; height: 30px; padding: 0 10px; border-radius: 8px; background: #141414; font-size: 12.5px; color: var(--dim); }
+    .dt-ex { margin-left: 10px; font-size: 12px; color: var(--muted); }
+    .dt-rows { min-height: 288px; padding-bottom: 8px; }
+    .dt-row { display: grid; grid-template-columns: 15px minmax(0, 210px) minmax(0, 1fr) 70px 76px; grid-template-areas: "cb nm kd age sz"; align-items: center; gap: 14px; height: 40px; padding: 0 20px; cursor: pointer; transition: background-color .15s ease-out, opacity .3s ease-out; }
+    .dt-row:hover { background: rgb(255 255 255 / .03); }
+    .dt-row.locked { cursor: default; }
+    .dt-row.locked:hover { background: none; }
+    .dt-row.locked, .dt-row.recent { color: var(--dim); }
+    .dt-row.gone { opacity: 0; }
+    .dt-cb { grid-area: cb; width: 15px; height: 15px; border-radius: 4px; box-shadow: inset 0 0 0 1px #3a3a3a; display: grid; place-items: center; }
+    .dt-row.recent .dt-cb { box-shadow: inset 0 0 0 1px #262626; }
+    .dt-row[aria-checked="true"] .dt-cb { background: var(--text); box-shadow: none; }
+    .dt-cb svg { width: 10px; height: 10px; }
+    .dt-nm { grid-area: nm; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dt-kd { grid-area: kd; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11px; color: var(--dim); }
+    .dt-kd em { font-family: var(--sans); font-size: 12px; font-style: normal; }
+    .dt-age { grid-area: age; text-align: right; font-size: 12px; color: var(--muted); }
+    .dt-age.old { color: var(--warn); }
+    .dt-row.locked .dt-age, .dt-row.recent .dt-age { color: inherit; }
+    .dt-sz { grid-area: sz; text-align: right; font-family: var(--mono); font-weight: 600; }
+    .dt-act { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; min-height: 56px; padding: 0 20px; border-top: 1px solid var(--line); }
+    .dt-sum { color: var(--muted); }
+    .dt-sum b { font-family: var(--mono); font-weight: 600; color: var(--text); }
+    .dt-del { margin-left: auto; height: 32px; padding: 0 16px; border: 0; border-radius: 8px; font: 600 13px var(--sans); cursor: pointer; background: none; color: var(--danger); box-shadow: inset 0 0 0 1px #3a2224; transition: background-color .15s ease-out, color .15s ease-out, box-shadow .15s ease-out; }
+    .dt-del:hover { background: rgb(242 85 90 / .08); }
+    .dt-del:disabled { cursor: default; background: #161616; color: var(--dim); box-shadow: none; }
+    .dt-del.armed { background: var(--danger); color: #fff; box-shadow: none; }
+    .dt-del.reset { color: var(--text); box-shadow: inset 0 0 0 1px #2a2a2a; }
+    .dt-del.reset:hover { background: rgb(255 255 255 / .05); }
+    .note { margin-top: 14px; font-family: var(--mono); font-size: 12px; color: var(--dim); text-align: right; }
 
     /* The folders it hunts, set large */
     .junk { position: relative; overflow: hidden; border-radius: 24px; padding: 64px 40px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
-    .junk::before { content: ""; position: absolute; width: 800px; height: 500px; right: -260px; top: -300px; background: radial-gradient(closest-side, rgb(242 85 90 / .14), transparent); pointer-events: none; }
+    .junk::before { content: ""; position: absolute; width: 800px; height: 500px; right: -260px; top: -300px; background: radial-gradient(closest-side, rgb(255 122 26 / .12), transparent); pointer-events: none; }
     .junk-head { position: relative; display: flex; justify-content: space-between; gap: 16px; font-family: var(--mono); font-size: 12px; color: var(--dim); }
     .junk-head b { color: var(--text); font-weight: 500; }
-    .dirs { position: relative; display: flex; flex-wrap: wrap; gap: 14px 40px; margin-top: 36px; font-family: var(--mono); font-size: clamp(28px, 4.6vw, 52px); font-weight: 600; letter-spacing: -.03em; line-height: 1.1; }
-    .dirs span { color: var(--soft); transition: color .3s ease-out, text-decoration-color .3s ease-out; text-decoration: line-through 3px transparent; }
-    .dirs span.gone { color: var(--dim); text-decoration-color: var(--accent-2); }
-    .junk-foot { position: relative; margin-top: 40px; font-size: 14px; color: var(--muted); }
+    .dirs { position: relative; display: flex; flex-wrap: wrap; gap: 22px 44px; margin-top: 36px; }
+    .dirs div { display: grid; gap: 8px; }
+    .dirs span { font-family: var(--mono); font-size: clamp(28px, 4.6vw, 52px); font-weight: 600; letter-spacing: -.03em; line-height: 1.1; color: var(--soft); text-decoration: line-through 3px transparent; transition: color .3s ease-out, text-decoration-color .3s ease-out; }
+    .dirs div.gone span { color: var(--dim); text-decoration-color: var(--accent); }
+    .dirs small { font-family: var(--mono); font-size: 12px; color: var(--dim); }
+    .dirs small code { color: var(--muted); font-size: 1em; }
+    .junk-foot { position: relative; margin-top: 44px; max-width: 72ch; font-size: 14px; line-height: 1.6; color: var(--muted); }
+    .junk-foot code { color: var(--soft); }
+
+    /* Safety: the checks run right before each delete */
+    .recheck { display: grid; margin-top: 18px; }
+    .recheck div { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 44px; font-size: 13.5px; color: var(--soft); }
+    .recheck div + div { box-shadow: 0 -1px 0 var(--line); }
+    .recheck b { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--ok); white-space: nowrap; }
+    .recheck code { color: var(--text); }
+    .pipe-foot { margin-top: 18px; padding-top: 16px; box-shadow: 0 -1px 0 var(--line); font-family: var(--mono); font-size: 12px; line-height: 1.6; color: var(--dim); }
+    .pipe-foot b { color: var(--warn); font-weight: 500; }
 
     .center { text-align: center; }
     .center h2 { max-width: 22ch; margin-inline: auto; }
@@ -26,8 +99,16 @@
     .center .flow { max-width: 520px; margin: 40px auto 0; text-align: left; }
 
     @media (max-width: 860px) {
+      .dt-head { padding: 22px 16px 16px; }
+      .dt-top > div:first-child { flex-basis: 100%; }
+      .dt-drive { margin-left: 0; margin-right: auto; }
+      .dt-tools { padding: 0 12px 10px; }
+      .dt-sort, .dt-filter, .dt-ex { display: none; }
+      .dt-row { grid-template-columns: 15px minmax(0, 1fr) auto auto; grid-template-areas: "cb nm age sz" ". kd kd kd"; gap: 2px 12px; height: auto; padding: 8px 16px; }
+      .dt-act { padding: 10px 16px; }
+      .note { text-align: left; }
       .junk { padding: 40px 24px; }
-      .dirs { gap: 10px 24px; }
+      .dirs { gap: 16px 28px; }
     }
   </style>
 </head>
@@ -35,47 +116,115 @@
   <div class="wrap">
     <nav>
       <span class="brand">
-        <a class="home" href="../"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="gw" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#635BFF"/><stop offset="1" stop-color="#00D4FF"/></linearGradient></defs><g fill="url(#gw)"><rect x="3" y="3" width="12" height="12" rx="2.5"/><rect x="17" y="3" width="12" height="12" rx="2.5"/><rect x="3" y="17" width="12" height="12" rx="2.5"/></g><rect x="18" y="18" width="10" height="10" rx="2" fill="none" stroke="#00D4FF" stroke-width="2"/></svg>winvski</a>
+        <a class="home" href="../"><svg class="mark" aria-hidden="true"><use href="#m-winvski"/></svg>winvski</a>
         <span class="sep">/</span>
-        <a href="./" style="display:flex;align-items:center;gap:10px"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="gd" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F5A524"/><stop offset="1" stop-color="#F2555A"/></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#gd)"/><path d="M8 10.5h16M13 10.5V8h6v2.5M10 10.5l1.2 13.5h9.6L22 10.5M14 14.5v6M18 14.5v6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>depsterminator</a>
+        <a href="./" style="display:flex;align-items:center;gap:10px"><svg class="mark" aria-hidden="true"><use href="#m-depsterminator"/></svg>depsterminator</a>
       </span>
       <div class="nav-links">
+        <a href="#safety">Safety</a>
         <a href="#how">How</a>
-        <a href="https://github.com/szydlovski/winvski">GitHub</a>
+        <a href="https://github.com/szydlovski/winvski/tree/main/apps/depsterminator">GitHub</a>
       </div>
     </nav>
 
     <header class="intro">
       <h1>Every <code>node_modules</code> on the drive. <span>Gone in one go.</span></h1>
       <div class="actions">
-        <span class="btn soon" aria-disabled="true">Coming soon</span>
-        <a class="btn secondary" href="https://github.com/szydlovski/winvski"><svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></svg>Follow on GitHub</a>
+        <a class="btn primary" href="https://github.com/szydlovski/winvski/releases/download/depsterminator-v0.1.0/depsterminator.exe"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M0 2.2 6.5 1.3v6.3H0zm7.3-1L16 0v7.6H7.3zM0 8.4h6.5v6.3L0 13.8zm7.3 0H16V16l-8.7-1.2z"/></svg>Download<span class="arrow" aria-hidden="true">→</span></a>
+        <a class="btn secondary" href="https://github.com/szydlovski/winvski/tree/main/apps/depsterminator"><svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></svg>Source</a>
       </div>
     </header>
 
     <main>
+      <div class="window dt" aria-label="depsterminator app preview with sample data">
+        <div class="titlebar">
+          <svg class="mark" aria-hidden="true"><use href="#m-depsterminator"/></svg>depsterminator<span class="dt-ver">0.1.0</span>
+          <span class="dt-win" aria-hidden="true">
+            <span><svg viewBox="0 0 10 10"><path d="M0 5.5h10" stroke="currentColor"/></svg></span>
+            <span><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" fill="none" stroke="currentColor"/></svg></span>
+            <span><svg viewBox="0 0 10 10"><path d="m.5.5 9 9m0-9-9 9" stroke="currentColor"/></svg></span>
+          </span>
+        </div>
+        <div class="dt-head">
+          <div class="dt-top">
+            <div>
+              <div class="dt-total" id="total">98.3 GB</div>
+              <div class="dt-sub" id="sub">reclaimable in 41 projects on C:</div>
+            </div>
+            <span class="dt-drive">C: ▾</span>
+            <span class="dt-btn">Rescan</span>
+          </div>
+          <div class="dt-bar" id="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="dt-legend" id="legend"></div>
+        </div>
+        <div class="dt-tools">
+          <span>Untouched for</span>
+          <button class="dt-seg" type="button" data-months="0">Any</button>
+          <button class="dt-seg" type="button" data-months="3">3 mo</button>
+          <button class="dt-seg" type="button" data-months="6">6 mo</button>
+          <button class="dt-seg on" type="button" data-months="12">1 yr</button>
+          <span class="dt-sort">Size ▾</span>
+          <span class="dt-filter"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="5" cy="5" r="3.6"/><path d="m8 8 3 3"/></svg>Filter</span>
+          <span class="dt-ex">Excludes</span>
+        </div>
+        <div class="dt-rows" id="rows" role="group" aria-label="Projects"></div>
+        <div class="dt-act">
+          <span class="dt-sum" id="sum" aria-live="polite"></span>
+          <button class="dt-del" id="del" type="button">Delete</button>
+        </div>
+      </div>
+      <p class="note">sample data · click rows, try “Untouched for”</p>
+
+      <div class="thread" aria-hidden="true"></div>
+
       <div class="junk" id="junk">
         <div class="junk-head"><b>What it looks for</b><span>across a whole drive</span></div>
         <div class="dirs">
-          <span>node_modules</span>
-          <span>target</span>
-          <span>.next</span>
-          <span>dist</span>
-          <span>__pycache__</span>
-          <span>.gradle</span>
+          <div><span>node_modules</span><small>beside a <code>package.json</code></small></div>
+          <div><span>target</span><small>beside a <code>Cargo.toml</code> or <code>pom.xml</code></small></div>
+          <div><span>.next</span><small>beside a <code>package.json</code></small></div>
+          <div><span>.venv</span><small>holding a <code>pyvenv.cfg</code></small></div>
+          <div><span>__pycache__</span><small>anywhere</small></div>
+          <div><span>bin</span><small>beside a <code>*.csproj</code></small></div>
+          <div><span>obj</span><small>beside a <code>*.csproj</code></small></div>
         </div>
-        <p class="junk-foot">Each one listed with its size and when it last changed, so old projects are easy to spot.</p>
+        <p class="junk-foot">And <code>.gradle</code>, <code>vendor</code>, <code>.terraform</code>, <code>zig-out</code>, <code>elm-stuff</code> and more. A name alone is never enough: each folder only counts when its project file is there too. <code>Windows</code>, <code>Program Files</code>, <code>AppData</code>, <code>.cargo</code> and other places that belong to installed software are never searched.</p>
       </div>
 
       <div class="thread" aria-hidden="true"></div>
 
+      <section class="how" id="safety">
+        <div>
+          <h2>Only what you picked. <span class="soft">Nothing else.</span></h2>
+          <ol class="flow">
+            <li><b>In use is locked</b><p>A folder a running program has loaded something from (a dev server's <code>node.exe</code>, a binary in <code>target</code>) gets a lock instead of a checkbox.</p></li>
+            <li><b>Recent is skipped</b><p>Projects touched in the last 14 days (by default) are left out of Ctrl+A and “Untouched for”. You can still click one.</p></li>
+            <li><b>Your excludes stay out</b><p>Folders in your excludes are never scanned, listed or deleted. Hover a row and exclude it in one click.</p></li>
+            <li><b>Two clicks, then permanent</b><p>Delete arms the button; a second click deletes. It disarms after 4 s, on Esc or when the selection changes. Nothing goes to the Recycle Bin.</p></li>
+          </ol>
+        </div>
+        <div class="pipe" aria-label="The checks run right before each folder is deleted">
+          <div class="pipe-head"><b>old-shop\node_modules</b><span>right before deleting</span></div>
+          <div class="recheck">
+            <div><span>Still inside the scanned drive</span><b>✓</b></div>
+            <div><span>Not in your excludes</span><b>✓</b></div>
+            <div><span>No junction or symlink on the way</span><b>✓</b></div>
+            <div><span><code>package.json</code> still beside it</span><b>✓</b></div>
+            <div><span>Nothing loaded from it</span><b>✓</b></div>
+          </div>
+          <p class="pipe-foot">The scan may be minutes old, so every folder is checked again. One that fails is <b>left alone</b>, with the reason on its row.</p>
+        </div>
+      </section>
+
+      <div class="thread" aria-hidden="true"></div>
+
       <section class="center" id="how">
-        <h2>Built on rustree's engine. <span class="soft">No folder walk.</span></h2>
-        <p class="lede">It reads the drive's file table directly, the same way <a href="../rustree/">rustree</a> does, so it finds build folders without opening every directory.</p>
+        <h2>Reads the file table, <span class="soft">like rustree.</span></h2>
+        <p class="lede">No walking every folder. It reads the drive's NTFS file table directly, the same way <a href="../rustree/">rustree</a> does.</p>
         <ol class="flow">
-          <li><b>Read the MFT</b><p>One pass over the NTFS file table.</p></li>
-          <li><b>Find the junk</b><p>Every build folder, with its size and last change.</p></li>
-          <li><b>Delete in bulk</b><p>Pick what goes, then remove it all at once.</p></li>
+          <li><b>Read the MFT</b><p>One pass gives every file and folder on the drive.</p></li>
+          <li><b>Apply the rules</b><p>Each match grouped by project, with its size and when you last touched it.</p></li>
+          <li><b>No admin, still works</b><p>Without admin, or off NTFS, it falls back to a folder walk. “Restart as admin” in the title bar relaunches it.</p></li>
         </ol>
       </section>
 
@@ -83,17 +232,19 @@
 
       <div class="cta">
         <div>
-          <h2>Not out yet.</h2>
-          <p class="lede">It will be a download here and in the winvski manager. Until then, rustree shows where the space went.</p>
+          <h2>Get your disk back.</h2>
           <div class="actions">
-            <a class="btn primary big" href="../rustree/">Try rustree<span class="arrow" aria-hidden="true">→</span></a>
+            <a class="btn primary big" href="https://github.com/szydlovski/winvski/releases/download/depsterminator-v0.1.0/depsterminator.exe"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M0 2.2 6.5 1.3v6.3H0zm7.3-1L16 0v7.6H7.3zM0 8.4h6.5v6.3L0 13.8zm7.3 0H16V16l-8.7-1.2z"/></svg>Download for Windows<span class="arrow" aria-hidden="true">→</span></a>
           </div>
+          <p class="meta">Windows 11 · 5 MB · v0.1.0 · asks for admin</p>
         </div>
-        <ul class="points">
-          <li><b>One exe</b>, like every winvski tool.</li>
-          <li><b>Asks for admin</b>, to read the file table.</li>
-          <li><b>Rust and GPUI.</b></li>
-        </ul>
+        <div class="terminal">
+          <div class="terminal-bar"><span>or build it</span><button class="copy" type="button">Copy</button></div>
+<pre><span>&gt; </span>git clone https://github.com/szydlovski/winvski
+<span>&gt; </span>cd winvski
+<span>&gt; </span>cargo build --release -p depsterminator
+<span class="out">  Finished `release` profile [optimized]</span></pre>
+        </div>
       </div>
     </main>
 
@@ -102,20 +253,143 @@
       <span class="links">
         <a href="../rustree/">rustree</a>
         <a href="../portkilla/">portkilla</a>
-        <a href="https://github.com/szydlovski/winvski">GitHub</a>
+        <a href="https://github.com/szydlovski/winvski/tree/main/apps/depsterminator">GitHub</a>
       </span>
     </footer>
   </div>
 
   <script>
     // Strike the folder names through one by one when the list comes into view.
-    const names = [...document.querySelectorAll(".dirs span")];
+    const names = [...document.querySelectorAll(".dirs div")];
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     new IntersectionObserver(([entry], obs) => {
       if (!entry.isIntersecting) return;
       obs.disconnect();
-      names.forEach((n, i) => setTimeout(() => n.classList.add("gone"), reduced ? 0 : 600 + i * 260));
-    }, { threshold: .5 }).observe(document.getElementById("junk"));
+      names.forEach((n, i) => setTimeout(() => n.classList.add("gone"), reduced ? 0 : 600 + i * 240));
+    }, { threshold: .4 }).observe(document.getElementById("junk"));
+
+    // The app preview. A pretend drive: nothing here touches anything.
+    // Sizes per kind in GB: [node_modules, target, other]. "rest" is the 34 projects not shown.
+    const REST = { n: 34, kinds: [42.8, 16.5, 16.8] };
+    const START = [
+      { name: "old-shop", kinds: ".next, node_modules", months: 24, age: "2 yr", gb: [5.2, 0, 1.2] },
+      { name: "mining-game", kinds: "target", months: 14, age: "14 mo", gb: [0, 4.1, 0] },
+      { name: "api-server", kinds: "target", months: 6, age: "6 mo", gb: [0, 2.3, 0] },
+      { name: "winvski", kinds: "target", months: 0, age: "today", gb: [0, 3.6, 0], lock: "node.exe" },
+      { name: "jarvis", kinds: ".venv", months: 13, age: "13 mo", gb: [0, 0, 2.7] },
+      { name: "neptune", kinds: "node_modules", months: 0, age: "2 d", gb: [1.9, 0, 0], recent: true },
+      { name: "landing-v1", kinds: "node_modules", months: 3, age: "3 mo", gb: [1.2, 0, 0] },
+    ];
+    const $ = id => document.getElementById(id);
+    const sum = a => a.reduce((x, y) => x + y, 0);
+    const gb = n => `${n.toFixed(1)} GB`;
+    const CHECK = `<svg viewBox="0 0 10 10" fill="none" stroke="#0a0a0a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m2 5.2 2 2 4-4.4"/></svg>`;
+    const LOCK = `<svg viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="3.5" y="7" width="8" height="6" rx="1"/><path d="M5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>`;
+    let projects, armed = false, disarmTimer, freed = 0;
+
+    function reset() {
+      projects = START.map(p => ({ ...p, on: false }));
+      freed = 0;
+      pick(12);
+    }
+
+    // "Untouched for": select exactly the unprotected projects at least that old; Any clears.
+    function pick(months) {
+      for (const p of projects) p.on = months > 0 && !p.lock && !p.recent && p.months >= months;
+      document.querySelectorAll(".dt-seg").forEach(b => b.classList.toggle("on", +b.dataset.months === months));
+      disarm();
+    }
+
+    function toggle(p) {
+      if (p.lock) return;
+      p.on = !p.on;
+      document.querySelectorAll(".dt-seg").forEach(b => b.classList.remove("on"));
+      disarm();
+    }
+
+    function disarm() {
+      armed = false;
+      clearTimeout(disarmTimer);
+      render();
+    }
+
+    function render() {
+      const kinds = [0, 1, 2].map(k => REST.kinds[k] + sum(projects.map(p => p.gb[k])));
+      const total = sum(kinds);
+      $("total").textContent = gb(total);
+      $("sub").textContent = `reclaimable in ${REST.n + projects.length} projects on C:`;
+      [...$("bar").children].forEach((i, k) => i.style.flexGrow = kinds[k]);
+      $("legend").innerHTML = ["node_modules", "target", "Other"].map((label, k) =>
+        `<span>${k < 2 ? `<b>${label}</b>` : label}<span>${gb(kinds[k])}</span></span>`).join("");
+
+      const rows = $("rows");
+      rows.innerHTML = "";
+      for (const p of projects) {
+        const row = document.createElement("div");
+        row.className = "dt-row" + (p.lock ? " locked" : "") + (p.recent ? " recent" : "");
+        if (p.lock) {
+          row.innerHTML = `<span class="dt-cb" style="box-shadow:none">${LOCK}</span>`;
+        } else {
+          row.setAttribute("role", "checkbox");
+          row.setAttribute("aria-checked", p.on);
+          row.tabIndex = 0;
+          row.innerHTML = `<span class="dt-cb">${p.on ? CHECK : ""}</span>`;
+          row.onclick = () => toggle(p);
+          row.onkeydown = e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggle(p); rows.children[projects.indexOf(p)]?.focus(); } };
+        }
+        const kd = p.lock ? `<em>In use by ${p.lock}</em>` : p.recent ? `<em>Recent</em> · ${p.kinds}` : p.kinds;
+        row.insertAdjacentHTML("beforeend",
+          `<span class="dt-nm">${p.name}</span><span class="dt-kd">${kd}</span>` +
+          `<span class="dt-age${p.months >= 12 && !p.lock && !p.recent ? " old" : ""}">${p.age}</span>` +
+          `<span class="dt-sz">${gb(sum(p.gb))}</span>`);
+        rows.append(row);
+      }
+
+      const picked = projects.filter(p => p.on);
+      const del = $("del");
+      del.className = "dt-del";
+      del.disabled = false;
+      if (freed) {
+        $("sum").innerHTML = `<b>${gb(freed)}</b> freed · sample data, nothing was deleted`;
+        del.textContent = "Reset";
+        del.classList.add("reset");
+      } else if (!picked.length) {
+        $("sum").textContent = "Select projects to delete";
+        del.textContent = "Delete";
+        del.disabled = true;
+      } else {
+        const n = picked.length;
+        $("sum").innerHTML = `<b>${gb(sum(picked.map(p => sum(p.gb))))}</b> in ${n} project${n > 1 ? "s" : ""} · deleted permanently`;
+        del.textContent = armed ? `Click again to delete ${n}` : "Delete";
+        del.classList.toggle("armed", armed);
+      }
+    }
+
+    $("del").onclick = () => {
+      if (freed) return reset();
+      if (!armed) {
+        armed = true;
+        render();
+        disarmTimer = setTimeout(disarm, 4000);
+        return;
+      }
+      // Second click: take the picked rows off the pretend list.
+      clearTimeout(disarmTimer);
+      armed = false;
+      const picked = projects.filter(p => p.on);
+      const done = sum(picked.map(p => sum(p.gb)));
+      [...$("rows").children].forEach((row, i) => { if (projects[i].on) row.classList.add("gone"); });
+      setTimeout(() => {
+        projects = projects.filter(p => !p.on);
+        freed = done;
+        document.querySelectorAll(".dt-seg").forEach(b => b.classList.remove("on"));
+        render();
+      }, reduced ? 0 : 300);
+    };
+    document.querySelectorAll(".dt-seg").forEach(b => b.onclick = () => { if (!freed) pick(+b.dataset.months); });
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && armed) disarm(); });
+    reset();
   </script>
+  <script src="../assets/site.js"></script>
 </body>
 </html>

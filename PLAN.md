@@ -225,8 +225,9 @@ can show.
   `.exe` to a GitHub Release, then regenerates and signs `manifest.json` and deploys `site/`.
 - The site lives in `site/` and is deployed to GitHub Pages. The main page (`/`) is the landing page for the
   winvski manager and the family as a whole, and each tool gets a subpage (`/rustree/`, `/portkilla/`, ...). The
-  design follows rustree's original landing page (`apps/rustree/docs/index.html`).
-- The site is a static page per tool with screenshots and a download button pointing to the same release asset.
+  layout grew out of rustree's original landing page; marks and colours follow the apps.
+- The site is a static page per tool with a live HTML preview of the app and a download button pointing to the same
+  release asset.
 - **Code signing** (Authenticode) is optional at first. Without it, SmartScreen warns on download. Azure Trusted
   Signing is the cheapest option if that warning becomes a problem.
 

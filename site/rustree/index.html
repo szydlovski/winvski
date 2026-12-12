@@ -5,34 +5,46 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>rustree · winvski</title>
   <meta name="description" content="Disk space visualizer for Windows. Reads the NTFS file table directly. Rust + GPUI.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23635BFF'/%3E%3Cstop offset='1' stop-color='%2300D4FF'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='1' y='1' width='30' height='30' rx='7' fill='%230E0E12'/%3E%3Cg fill='url(%23g)'%3E%3Crect x='6' y='6' width='9' height='20' rx='1.5'/%3E%3Crect x='17' y='6' width='9' height='10' rx='1.5'/%3E%3Crect x='17' y='18' width='9' height='8' rx='1.5'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="icon" href="../assets/icons/rustree.svg">
   <link rel="stylesheet" href="../assets/site.css">
   <style>
     /* rustree only: the app preview, the race and the MFT pipeline. Shared styles live in ../assets/site.css. */
-    /* App preview */
-    .stats { position: relative; display: flex; gap: 36px; padding: 10px 16px; border-bottom: 1px solid var(--line); overflow: hidden; }
-    .stats::before { content: ""; position: absolute; inset: 0 0 auto; height: 2px; background: var(--gradient); }
-    .stat small { display: block; font-size: 10px; color: var(--dim); letter-spacing: .04em; }
-    .stat span { font-family: var(--mono); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .body { display: grid; grid-template-columns: 300px 1fr; height: 460px; }
-    .list { border-right: 1px solid var(--line); overflow: hidden; }
-    .crumb { height: 34px; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 14px; font-size: 12px; color: var(--muted); }
-    .row { position: relative; display: flex; align-items: center; gap: 10px; height: 28px; padding: 0 12px; font-size: 12.5px; }
-    .row .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-    .row .dot.dir { border-radius: 2px; border: 1px solid #bdbdbd; }
+    /* App preview: the app's own layout (apps/rustree/src/app). Two lines only: under the title bar and above the status bar. */
+    .preview { user-select: none; }
+    .preview .titlebar .ver { font-family: var(--mono); font-size: 11px; font-weight: 400; color: var(--dim); }
+    .preview .titlebar .winbtns { margin-left: auto; display: flex; gap: 26px; margin-right: 6px; color: var(--dim); font-weight: 400; font-size: 13px; }
+    .head { display: flex; align-items: flex-end; gap: 32px; padding: 20px 16px 14px; }
+    .sum { display: grid; gap: 6px; min-width: 0; margin-right: auto; }
+    .sum b { font-family: var(--mono); font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
+    .sum span { font-size: 12px; color: var(--muted); white-space: nowrap; }
+    .drives { display: flex; gap: 4px; }
+    .drive { display: grid; gap: 5px; width: 84px; padding: 6px 10px; border-radius: 8px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+    .drive.on { background: var(--raised); color: var(--text); }
+    .drive i { display: block; height: 2px; border-radius: 1px; background: var(--line); }
+    .drive i::before { content: ""; display: block; height: 100%; width: var(--used); border-radius: 1px; background: var(--dim); }
+    .drive.on i::before { background: var(--gradient); }
+    .rescan { display: inline-flex; align-items: center; height: 32px; padding: 0 16px; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 13px; font-weight: 600; }
+    .crumbs { display: flex; gap: 6px; padding: 2px 16px 4px; height: 22px; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; }
+    .crumbs span { cursor: pointer; }
+    .crumbs span:last-child, .crumbs span:hover { color: var(--text); }
+    .crumbs i { font-style: normal; }
+    .body { display: grid; grid-template-columns: 300px 1fr; gap: 8px; height: 460px; padding: 0 8px 8px 0; }
+    .list { overflow: hidden; }
+    .row { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 12px 0 16px; border-radius: 0 6px 6px 0; font-size: 12.5px; color: var(--muted); }
+    .row.dir { color: var(--text); cursor: pointer; }
+    .row.hover { background: var(--raised); }
     .row .name { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .row .pct { font-family: var(--mono); font-size: 11px; color: var(--dim); }
-    .row .size { font-family: var(--mono); font-size: 12px; width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
-    .row .bar { position: absolute; left: 0; bottom: 0; height: 2px; }
-    .map { position: relative; margin: 8px; }
-    .cell { position: absolute; border-radius: 2px; overflow: hidden; }
-    .cell.dir { background: rgb(255 255 255 / .028); border: 1px solid rgb(255 255 255 / .075); border-radius: 3px; }
-    .cell.file { border: 1px solid rgb(0 0 0 / .45); }
-    .cell .label { position: absolute; left: 6px; top: 3px; right: 6px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: rgb(255 255 255 / .92); }
-    .cell .label em { display: block; font-style: normal; font-size: 10.5px; color: rgb(255 255 255 / .6); margin-top: 1px; }
-    .cell.dir > .label { color: rgb(208 208 208 / .9); top: 1px; }
-    .cell.hover { box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .95); background-color: rgb(255 255 255 / .1); }
-    .statusbar { height: 26px; border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 14px; font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+    .row .size { font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .map { position: relative; cursor: pointer; }
+    .cell { position: absolute; border-radius: 3px; }
+    .cell.dir { background: rgb(255 255 255 / .03); }
+    .map .label { position: absolute; overflow: hidden; padding: 5px 6px 0 8px; font-size: 11px; line-height: 15px; white-space: nowrap; color: rgb(255 255 255 / .9); pointer-events: none; }
+    .map .outline { position: absolute; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--text); pointer-events: none; display: none; }
+    .statusbar { height: 28px; border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 16px; font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+
+    /* Keys, under the points */
+    .keys { display: grid; grid-template-columns: auto 1fr; gap: 8px 20px; margin-top: 24px; padding-top: 20px; box-shadow: 0 -1px 0 var(--line); font-size: 14px; color: var(--muted); }
+    .keys dt { font-family: var(--mono); font-size: 12.5px; color: var(--soft); white-space: nowrap; }
 
     /* Speed: a race */
     .speed { text-align: center; padding-top: 24px; }
@@ -45,7 +57,7 @@
     .lane .fill::after { content: ""; position: absolute; right: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 1px; background: var(--soft); }
     .lane.us { color: var(--text); font-weight: 600; }
     .lane.us .fill { background: linear-gradient(90deg, rgb(99 91 255 / .35), rgb(0 212 255 / .55)); }
-    .lane.us .fill::after { background: #fff; box-shadow: 0 0 12px var(--accent-2); }
+    .lane.us .fill::after { background: #fff; box-shadow: 0 0 11px color-mix(in srgb, var(--accent-2) 92%, transparent); }
     .lane .time { font-family: var(--mono); font-size: 15px; text-align: right; font-variant-numeric: tabular-nums; color: var(--soft); }
     .lane.done .time { color: var(--text); }
     .lane.done .time::after { content: " ✓"; color: var(--accent-2); }
@@ -63,18 +75,24 @@
     .counter strong { font-family: var(--mono); font-size: 28px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 
     @media (max-width: 860px) {
-      .body { grid-template-columns: 1fr; }
+      .body { grid-template-columns: 1fr; padding-left: 8px; height: 380px; }
       .list { display: none; }
+      .head { gap: 16px; flex-wrap: wrap; }
+      .drive { width: 64px; }
+      .preview .titlebar .winbtns { gap: 18px; }
       .lane { grid-template-columns: 1fr auto; gap: 6px 12px; }
       .lane .time { white-space: nowrap; }
       .lane .track { grid-column: 1 / -1; grid-row: 2; height: 28px; }
+    }
+    @media (max-width: 520px) {
+      .drives { display: none; }
     }
   </style>
 </head>
 <body>
   <div class="wrap">
     <nav>
-      <span class="brand"><a class="home" href="../"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="gw" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#635BFF"/><stop offset="1" stop-color="#00D4FF"/></linearGradient></defs><g fill="url(#gw)"><rect x="3" y="3" width="12" height="12" rx="2.5"/><rect x="17" y="3" width="12" height="12" rx="2.5"/><rect x="3" y="17" width="12" height="12" rx="2.5"/></g><rect x="18" y="18" width="10" height="10" rx="2" fill="none" stroke="#00D4FF" stroke-width="2"/></svg>winvski</a><span class="sep">/</span><a href="./" style="display:flex;align-items:center;gap:10px"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>rustree</a></span>
+      <span class="brand"><a class="home" href="../"><svg class="mark" aria-hidden="true"><use href="#m-winvski"/></svg>winvski</a><span class="sep">/</span><a href="./" style="display:flex;align-items:center;gap:10px"><svg class="mark" aria-hidden="true"><use href="#m-rustree"/></svg>rustree</a></span>
       <div class="nav-links">
         <a href="#speed">Speed</a>
         <a href="#how">How</a>
@@ -91,24 +109,22 @@
     </header>
 
     <main>
-      <div class="window" aria-label="rustree app preview with sample data">
-        <div class="titlebar"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>rustree</div>
-        <div class="stats">
-          <div class="stat"><small>STATUS</small><span>Done</span></div>
-          <div class="stat"><small>METHOD</small><span>MFT</span></div>
-          <div class="stat"><small>FILES</small><span>7,633,430</span></div>
-          <div class="stat"><small>FOLDERS</small><span>994,079</span></div>
-          <div class="stat"><small>SIZE</small><span>1.7 TB</span></div>
-          <div class="stat"><small>ELAPSED</small><span>6.05s</span></div>
-        </div>
-        <div class="body">
-          <div class="list">
-            <div class="crumb">C:\</div>
-            <div id="rows"></div>
+      <div class="window preview" aria-label="rustree app preview with sample data">
+        <div class="titlebar"><svg class="mark" aria-hidden="true"><use href="#m-rustree"/></svg>rustree<span class="ver">0.1.0</span><span class="winbtns" aria-hidden="true"><span>−</span><span>□</span><span>×</span></span></div>
+        <div class="head">
+          <div class="sum"><b id="total"></b><span>sample data · not anyone's real disk</span></div>
+          <div class="drives" aria-hidden="true">
+            <span class="drive on">C:<i style="--used:78%"></i></span>
+            <span class="drive">D:<i style="--used:41%"></i></span>
           </div>
+          <span class="rescan" aria-hidden="true">Rescan</span>
+        </div>
+        <div class="crumbs" id="crumbs"></div>
+        <div class="body" id="body">
+          <div class="list" id="rows"></div>
           <div class="map" id="map"></div>
         </div>
-        <div class="statusbar" id="status">Click a folder to zoom in · right-click to go up · Ctrl+click to show in Explorer</div>
+        <div class="statusbar" id="status"></div>
       </div>
 
 
@@ -152,10 +168,17 @@
         <div>
           <h2>One exe. <span class="soft">Nothing to install.</span></h2>
           <ul class="points">
-            <li><b>Zoom in</b> with a click, back out with a right-click.</li>
-            <li><b>Show in Explorer</b> for anything you find.</li>
             <li><b>Colored by type</b>, so the videos stand out.</li>
+            <li><b>No admin?</b> It falls back to a folder walk. The title bar offers a restart as admin.</li>
+            <li><b>One folder</b> instead of a drive: <code>rustree &lt;folder&gt;</code>.</li>
           </ul>
+          <dl class="keys">
+            <dt>Click</dt><dd>Zoom into a folder</dd>
+            <dt>Right-click, Backspace</dt><dd>Go up</dd>
+            <dt>Ctrl+click</dt><dd>Show in Explorer</dd>
+            <dt>F5</dt><dd>Rescan</dd>
+            <dt>Esc</dt><dd>Cancel a scan</dd>
+          </dl>
         </div>
       </section>
 
@@ -167,7 +190,7 @@
           <div class="actions">
             <a class="btn primary big" href="https://github.com/szydlovski/winvski/releases/download/rustree-v0.1.0/rustree.exe"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M0 2.2 6.5 1.3v6.3H0zm7.3-1L16 0v7.6H7.3zM0 8.4h6.5v6.3L0 13.8zm7.3 0H16V16l-8.7-1.2z"/></svg>Download for Windows<span class="arrow" aria-hidden="true">→</span></a>
           </div>
-          <p class="meta">Windows 10/11 · 5 MB · v0.1.0 · asks for admin</p>
+          <p class="meta">Windows 11 · 5 MB · v0.1.0 · asks for admin</p>
         </div>
         <div class="terminal">
           <div class="terminal-bar"><span>or build it</span><button class="copy" type="button">Copy</button></div>
@@ -218,7 +241,7 @@
     const fileColor = name => (COLORS.find(([re]) => re.test(name)) || [, "#5B6472"])[1];
     const isDir = node => Array.isArray(node[1]);
     const size = node => isDir(node) ? node[1].reduce((s, c) => s + size(c), 0) : node[1];
-    const fmt = gb => gb >= 1000 ? (gb / 1024).toFixed(1) + " TB" : gb >= 100 ? Math.round(gb) + " GB" : gb.toFixed(1) + " GB";
+    const fmt = gb => gb >= 1024 ? (gb / 1024).toFixed(1) + " TB" : gb >= 100 ? Math.round(gb) + " GB" : gb.toFixed(1) + " GB";
 
     // Same squarified algorithm as the app (src/treemap.rs).
     function squarify(areas, r) {
@@ -246,62 +269,104 @@
       return out;
     }
 
-    const HEADER = 17, map = document.getElementById("map"), status = document.getElementById("status");
-    const total = size(SAMPLE);
+    // Layout as in the app (src/treemap.rs, src/app/treemap_view.rs): 4px gaps between the direct
+    // children, folders inset by 1px, nested files a hairline apart, labels on the direct children only.
+    const TOP_GAP = 4, MIN_AREA = 6;
+    const map = document.getElementById("map"), rows = document.getElementById("rows");
+    const crumbs = document.getElementById("crumbs"), status = document.getElementById("status");
+    const files = node => isDir(node) ? node[1].reduce((n, c) => n + files(c), 0) : 1;
+    const inset = (r, by) => { const dx = Math.min(by, r.w / 4), dy = Math.min(by, r.h / 4); return { x: r.x + dx, y: r.y + dy, w: r.w - 2 * dx, h: r.h - 2 * dy }; };
+    const sorted = node => [...node[1]].sort((a, b) => size(b) - size(a));
 
-    function layout(node, rect, path, parent) {
-      const kids = [...node[1]].sort((a, b) => size(b) - size(a));
-      const scale = rect.w * rect.h / size(node);
-      squarify(kids.map(k => size(k) * scale), rect).forEach((r, i) => {
-        const kid = kids[i], dir = isDir(kid), kidPath = path + (path.endsWith("\\") ? "" : "\\") + kid[0];
-        const el = document.createElement("div");
-        el.className = "cell " + (dir ? "dir" : "file");
-        Object.assign(el.style, { left: r.x - parent.x + "px", top: r.y - parent.y + "px", width: r.w + "px", height: r.h + "px" });
-        if (!dir) {
-          const c = fileColor(kid[0]);
-          el.style.background = `linear-gradient(160deg, ${c}eb, ${c}9e)`;
-        }
-        const header = dir && r.w > 40 && r.h > HEADER + 14;
-        if (header || (!dir && r.w > 64 && r.h > 22)) {
-          const label = document.createElement("div");
-          label.className = "label";
-          label.textContent = dir ? `${kid[0]}  ·  ${fmt(size(kid))}` : kid[0];
-          if (!dir && r.h > 38) label.insertAdjacentHTML("beforeend", `<em>${fmt(kid[1])}</em>`);
-          el.append(label);
-        }
-        el.onmouseenter = e => {
-          e.stopPropagation();
-          document.querySelectorAll(".cell.hover").forEach(c => c.classList.remove("hover"));
-          el.classList.add("hover");
-          status.textContent = `${kidPath}  ·  ${fmt(size(kid))}  ·  ${(size(kid) / total * 100).toFixed(2)}% of disk`;
-        };
-        (parent.el || map).append(el);
-        if (dir && r.w > 4 && r.h > 4) {
-          const inner = header ? { x: r.x + 2, y: r.y + HEADER, w: r.w - 4, h: r.h - HEADER - 2 } : { x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2 };
-          layout(kid, inner, kidPath, { x: r.x + 1, y: r.y + 1, el });
-        }
+    let chain = [SAMPLE], cells = [], hover = null;
+    const current = () => chain[chain.length - 1];
+    const pathOf = nodes => nodes.map(n => n[0]).join("\\").replace(/\\\\/g, "\\");
+
+    function layOut(node, rect, depth, path) {
+      if (rect.w < 1 || rect.h < 1) return;
+      const kids = sorted(node), scale = rect.w * rect.h / size(node);
+      const areas = kids.map(k => size(k) * scale).filter(a => a >= MIN_AREA);
+      squarify(areas, rect).forEach((r, i) => {
+        const kid = kids[i], dir = isDir(kid), kidPath = [...path, kid];
+        if (depth === 1) r = inset(r, TOP_GAP / 2);
+        if (r.w < 1 || r.h < 1) return;
+        cells.push({ r, node: kid, dir, depth, path: kidPath });
+        if (dir && r.w > 4 && r.h > 4) layOut(kid, inset(r, 1), depth + 1, kidPath);
       });
     }
 
     function render() {
-      map.innerHTML = "";
       const { width, height } = map.getBoundingClientRect();
-      layout(SAMPLE, { x: 0, y: 0, w: width, h: height }, "C:\\", { x: 0, y: 0 });
+      const half = TOP_GAP / 2;
+      cells = [];
+      layOut(current(), { x: -half, y: -half, w: width + TOP_GAP, h: height + TOP_GAP }, 1, chain);
+      const html = cells.map(({ r, dir, depth, node }) => {
+        if (!dir && depth > 1 && r.w >= 3 && r.h >= 3) r = { x: r.x + .5, y: r.y + .5, w: r.w - 1, h: r.h - 1 };
+        const radius = r.w > 12 && r.h > 12 ? 3 : r.w > 4 && r.h > 4 ? 1 : 0;
+        return `<div class="cell${dir ? " dir" : ""}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;border-radius:${radius}px${dir ? "" : ";background:" + fileColor(node[0])}"></div>`;
+      });
+      // Labels last, so nested cells don't paint over them.
+      cells.filter(c => c.depth === 1 && c.r.w > 48 && c.r.h > 22).forEach(({ r, node }) =>
+        html.push(`<div class="label" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h - 2}px">${node[0]}</div>`));
+      html.push(`<div class="outline"></div>`);
+      map.innerHTML = html.join("");
+      showHover(hover);
     }
-    map.style.height = "calc(100% - 16px)";
-    map.onmouseleave = () => document.querySelectorAll(".cell.hover").forEach(c => c.classList.remove("hover"));
 
-    // List: top-level items, largest first.
-    const rows = document.getElementById("rows");
-    [...SAMPLE[1]].sort((a, b) => size(b) - size(a)).forEach(kid => {
-      const s = size(kid), pct = s / total * 100, dir = isDir(kid), color = dir ? "#635BFF" : fileColor(kid[0]);
-      rows.insertAdjacentHTML("beforeend", `<div class="row">
-        <span class="dot ${dir ? "dir" : ""}" style="${dir ? "" : "background:" + color}"></span>
-        <span class="name" style="color:${dir ? "var(--text)" : "var(--soft)"}">${kid[0]}</span>
-        <span class="pct">${pct.toFixed(1)}%</span><span class="size">${fmt(s)}</span>
-        <span class="bar" style="width:${pct}%;background:${color}b3"></span></div>`);
-    });
+    function renderList() {
+      rows.innerHTML = sorted(current()).map((kid, i) =>
+        `<div class="row${isDir(kid) ? " dir" : ""}" data-i="${i}"><span class="name">${kid[0]}</span><span class="size">${fmt(size(kid))}</span></div>`).join("");
+      crumbs.innerHTML = chain.map((n, i) => (i ? "<i>/</i>" : "") + `<span data-i="${i}">${i ? n[0] : "C:"}</span>`).join("");
+    }
 
+    // The hovered node, from either the list or the treemap: outlined, highlighted and in the status bar.
+    function showHover(cell) {
+      hover = cell;
+      const outline = map.querySelector(".outline");
+      const r = cell && cells.find(c => c.node === cell.node)?.r;
+      outline.style.display = r ? "block" : "none";
+      if (r) Object.assign(outline.style, { left: r.x - 2.5 + "px", top: r.y - 2.5 + "px", width: r.w + 5 + "px", height: r.h + 5 + "px" });
+      const kids = sorted(current());
+      rows.querySelectorAll(".row").forEach(row => row.classList.toggle("hover", !!cell && kids[row.dataset.i] === cell.node));
+      const n = cell?.dir ? files(cell.node) : 0;
+      status.textContent = cell ? `${pathOf(cell.path)} · ${fmt(size(cell.node))}${cell.dir ? ` · ${n} ${n === 1 ? "file" : "files"}` : ""}` : "";
+    }
+
+    function go(newChain) {
+      chain = newChain; hover = null;
+      renderList(); render();
+    }
+
+    const hit = e => {
+      const box = map.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
+      return cells.findLast(c => x >= c.r.x && y >= c.r.y && x < c.r.x + c.r.w && y < c.r.y + c.r.h) || null;
+    };
+    map.onmousemove = e => { const c = hit(e); if (c?.node !== hover?.node) showHover(c); };
+    map.onmouseleave = () => showHover(null);
+    // Click zooms into the folder under the cursor (a file opens its folder), as in the app.
+    map.onclick = e => {
+      const c = hit(e); if (!c) return;
+      const target = c.dir ? c.path : c.path.slice(0, -1);
+      if (target.length > chain.length) go(target);
+    };
+    rows.onmouseover = e => {
+      const row = e.target.closest(".row"); if (!row) return;
+      const node = sorted(current())[row.dataset.i];
+      if (node !== hover?.node) showHover({ node, dir: isDir(node), path: [...chain, node] });
+    };
+    rows.onmouseleave = () => showHover(null);
+    rows.onclick = e => {
+      const row = e.target.closest(".row.dir");
+      if (row) go([...chain, sorted(current())[row.dataset.i]]);
+    };
+    crumbs.onclick = e => { const i = e.target.dataset.i; if (i !== undefined) go(chain.slice(0, +i + 1)); };
+    document.getElementById("body").oncontextmenu = e => {
+      e.preventDefault();
+      if (chain.length > 1) go(chain.slice(0, -1));
+    };
+
+    renderList();
+    document.getElementById("total").textContent = fmt(size(SAMPLE));
     render();
     new ResizeObserver(render).observe(map);
 
