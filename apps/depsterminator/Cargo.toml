@@ -1,0 +1,23 @@
+[package]
+name = "depsterminator"
+version = "0.1.0"
+edition = "2024"
+description = "Find and delete node_modules, target and other dependency folders. Rust + GPUI."
+
+[dependencies]
+# Own manifest (admin + DPI) is embedded by build.rs, so gpui's is off.
+gpui = { version = "0.2.2", default-features = false }
+rayon = "1.12"
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.61"
+features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Threading",
+]
+
+[build-dependencies]
+embed-resource = "3.0"
