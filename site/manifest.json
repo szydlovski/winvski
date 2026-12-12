@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated": "2026-12-12T05:04:25Z",
+  "generated": "2026-12-12T06:41:01Z",
   "apps": [
     {
       "id": "winvski",
@@ -9,10 +9,10 @@
       "admin": false,
       "kind": "app",
       "latest": {
-        "version": "0.1.0",
+        "version": "0.1.1",
         "date": "2026-12-12",
-        "url": "https://github.com/szydlovski/winvski/releases/download/winvski-v0.1.0/winvski.exe",
-        "sha256": "65e86f08e505915ca46a4eb926272f79cfbfd7538a5f353bb493da8de13f91be",
+        "url": "https://github.com/szydlovski/winvski/releases/download/winvski-v0.1.1/winvski.exe",
+        "sha256": "9d1ef9db39d2a3a362a8d6559d9e9afe2be82b8f408355fb57a7b4416583c8c8",
         "size": 5769216,
         "notes": "https://szydlovski.github.io/winvski/"
       }
@@ -24,11 +24,11 @@
       "admin": true,
       "kind": "app",
       "latest": {
-        "version": "0.1.0",
+        "version": "0.1.1",
         "date": "2026-12-12",
-        "url": "https://github.com/szydlovski/winvski/releases/download/rustree-v0.1.0/rustree.exe",
-        "sha256": "097b021be1ae930996ffe40adbf68d9fda50219240fdf13c2ef3251bf1a2e69b",
-        "size": 5382656,
+        "url": "https://github.com/szydlovski/winvski/releases/download/rustree-v0.1.1/rustree.exe",
+        "sha256": "70bc27bb281ba327cd9d564de7843db0db195c86039e7b5eb0cf880624266773",
+        "size": 5383168,
         "notes": "https://szydlovski.github.io/winvski/rustree/"
       }
     },
@@ -39,10 +39,10 @@
       "admin": true,
       "kind": "app",
       "latest": {
-        "version": "0.2.0",
+        "version": "0.2.1",
         "date": "2026-12-12",
-        "url": "https://github.com/szydlovski/winvski/releases/download/portkilla-v0.2.0/portkilla.exe",
-        "sha256": "dc4209a30d66847166b47b110441e85e8ed4704f19fc94dcb70e1a9627995fc5",
+        "url": "https://github.com/szydlovski/winvski/releases/download/portkilla-v0.2.1/portkilla.exe",
+        "sha256": "d698613ce16f178485d58bff3d1b4c1558ec0b1e35f0c3772285404c7447fc24",
         "size": 5287936,
         "notes": "https://szydlovski.github.io/winvski/portkilla/"
       }
@@ -54,10 +54,10 @@
       "admin": true,
       "kind": "app",
       "latest": {
-        "version": "0.1.0",
+        "version": "0.1.1",
         "date": "2026-12-12",
-        "url": "https://github.com/szydlovski/winvski/releases/download/depsterminator-v0.1.0/depsterminator.exe",
-        "sha256": "bfbe4ed85cbbe2e16365537dbc62d2bfc84c392e5b0d91850b450ecd4829ceb6",
+        "url": "https://github.com/szydlovski/winvski/releases/download/depsterminator-v0.1.1/depsterminator.exe",
+        "sha256": "0a436fe71648a546dfbae4153cd335a5dae401dc644bcc1a3271f9a9cfaeefd4",
         "size": 5587968,
         "notes": "https://szydlovski.github.io/winvski/depsterminator/"
       }
