@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "generated": "2026-12-11T12:00:00Z",
+  "apps": [
+    {
+      "id": "winvski",
+      "name": "winvski",
+      "tagline": "Installs, updates and launches the winvski tools",
+      "admin": false,
+      "kind": "app",
+      "latest": {
+        "version": "0.1.0",
+        "date": "2026-12-11",
+        "url": "https://github.com/szydlovski/winvski/releases/download/winvski-v0.1.0/winvski.exe",
+        "sha256": "7ec0100e0b44e98412bf88acb0c4013fee29fa55d45b4bf7eb1c0f12b2f86f4c",
+        "size": 5629440,
+        "notes": "https://szydlovski.github.io/winvski/"
+      }
+    },
+    {
+      "id": "rustree",
+      "name": "rustree",
+      "tagline": "Disk space treemap that reads the NTFS MFT directly",
+      "admin": true,
+      "kind": "app",
+      "latest": {
+        "version": "0.1.0",
+        "date": "2026-12-11",
+        "url": "https://github.com/szydlovski/winvski/releases/download/rustree-v0.1.0/rustree.exe",
+        "sha256": "0661698eec3eafd480a14e4ab252d4fd43810610481f0ba7e9f1d7619a0e6c35",
+        "size": 5304320,
+        "notes": "https://szydlovski.github.io/winvski/rustree/"
+      }
+    },
+    {
+      "id": "portkilla",
+      "name": "portkilla",
+      "tagline": "Find and kill whatever is hogging a port",
+      "admin": true,
+      "kind": "app",
+      "latest": {
+        "version": "0.2.0",
+        "date": "2026-12-11",
+        "url": "https://github.com/szydlovski/winvski/releases/download/portkilla-v0.2.0/portkilla.exe",
+        "sha256": "494f4e3e65a4d49292172c28a6f559ee9df996b9e94dc8d616b99130c9dedca9",
+        "size": 5172736,
+        "notes": "https://szydlovski.github.io/winvski/portkilla/"
+      }
+    }
+  ]
+}
