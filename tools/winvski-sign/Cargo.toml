@@ -2,6 +2,8 @@
 name = "winvski-sign"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
+repository = "https://github.com/szydlovski/winvski"
 description = "Generates the winvski manifest signing key and signs manifest.json."
 publish = false
 

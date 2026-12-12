@@ -1,0 +1,19 @@
+# Builds and tests every tool on Windows. Releases are made locally with tools/release.py (the catalog signing key
+# never leaves the release machine).
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["site/**", "**.md"]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo build --workspace --locked
+      - run: cargo test --workspace --locked

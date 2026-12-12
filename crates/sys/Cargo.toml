@@ -2,6 +2,8 @@
 name = "winvski-sys"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
+repository = "https://github.com/szydlovski/winvski"
 description = "Windows helpers shared by every winvski app: elevation, Explorer, data folders."
 publish = false
 

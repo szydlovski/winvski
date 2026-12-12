@@ -1,0 +1,3 @@
+# The catalog is signed byte for byte (tools/winvski-sign): never let git rewrite its line endings.
+site/manifest.json -text
+site/manifest.json.sig -text

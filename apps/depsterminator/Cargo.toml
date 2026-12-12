@@ -2,6 +2,8 @@
 name = "depsterminator"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
+repository = "https://github.com/szydlovski/winvski"
 description = "Find and delete node_modules, target and other build folders. Rust + GPUI."
 
 [dependencies]
