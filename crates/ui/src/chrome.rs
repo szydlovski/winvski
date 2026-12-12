@@ -2,7 +2,7 @@
 
 use crate::*;
 use gpui::{
-    AnyElement, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Stateful,
+    AnyElement, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Stateful, StatefulInteractiveElement,
     Styled, WindowControlArea, div, prelude::FluentBuilder, px,
 };
 
@@ -67,7 +67,9 @@ fn window_button(id: &'static str, icon: &'static str, area: WindowControlArea) 
 
 /// "Not admin · Restart as admin", for the title bar of an app that works better elevated. Attach
 /// the click handler (usually [`winvski_sys::relaunch_as_admin`] then quit).
-pub fn not_admin() -> Stateful<Div> {
+/// `compact` drops the action from the label (it stays in the tooltip) for narrow windows.
+pub fn not_admin(compact: bool) -> Stateful<Div> {
+    let label = if compact { "Not admin" } else { "Not admin · Restart as admin" };
     div()
         .id("not-admin")
         .flex()
@@ -79,8 +81,9 @@ pub fn not_admin() -> Stateful<Div> {
         .text_color(alpha(WARN, 0.85))
         .cursor_pointer()
         .hover(|s| s.text_color(color(WARN)))
+        .tooltip(crate::tip("Restart as admin, to see and act on every process and file"))
         .child(div().font_family(ICONS).text_size(px(11.)).child(glyph::SHIELD))
-        .child("Not admin · Restart as admin")
+        .child(label)
 }
 
 /// The 28px bottom bar: one line of mono text, coloured by `tone`. Apps whose bottom holds a
@@ -103,15 +106,7 @@ pub fn status_bar(text: impl Into<gpui::SharedString>, tone: Tone) -> Div {
 /// A 56px bottom bar for an app whose main action lives at the bottom (depsterminator's Delete).
 /// It replaces the status bar and shows flash messages in its left side.
 pub fn action_bar() -> Div {
-    div()
-        .flex_none()
-        .flex()
-        .items_center()
-        .gap(px(16.))
-        .h(px(56.))
-        .px(px(20.))
-        .border_t_1()
-        .border_color(color(LINE))
+    div().flex_none().flex().items_center().gap(px(16.)).h(px(56.)).px(px(20.)).border_t_1().border_color(color(LINE))
 }
 
 /// What a message means, and so its colour.

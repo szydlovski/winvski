@@ -3,26 +3,22 @@
 **winvski** (Windows + Szydłowski) is a family of small Windows tools. Each one is a single `.exe` that does one job
 well, starts instantly and needs no installer. Every tool is written in Rust with GPUI.
 
-Current tools:
+Tools:
 
-| Tool        | What it does                                   | Admin   |
-| ----------- | ---------------------------------------------- | ------- |
-| `rustree`   | Disk space treemap, reads the NTFS MFT directly | yes     |
-| `portkilla` | Shows which process holds a port and kills it   | yes     |
-
-Planned:
-
-| Tool        | What it does                                  | Admin |
-| ----------- | --------------------------------------------- | ----- |
-| `hostage`       | hosts file manager (name is a suggestion)                 | yes   |
-| `depsterminator` | Finds and deletes `node_modules`, `target` and other build junk | yes   |
-| `winvski`       | Manager: launches, installs and updates tools             | no    |
+| Tool             | What it does                                                    | Admin | State   |
+| ---------------- | --------------------------------------------------------------- | ----- | ------- |
+| `rustree`        | Disk space treemap, reads the NTFS MFT directly                 | yes   | built   |
+| `portkilla`      | Shows which process holds a port and kills it                   | yes   | built   |
+| `depsterminator` | Finds and deletes `node_modules`, `target` and other build junk | yes   | built   |
+| `winvski`        | Manager: launches, installs and updates tools                   | no    | built   |
+| `hostage`        | hosts file manager (name is a suggestion)                       | yes   | planned |
 
 Ground rules for every tool:
 
 1. **One executable.** No installer, no runtime and no DLLs next to it. Copy it anywhere and it runs.
 2. **No hidden state where possible.** A tool's state should live in the thing it manages (the hosts file, the
-   registry, the disk). If a tool must keep state, it uses one file in `%APPDATA%\winvski\<tool>\`.
+   registry, the disk). If a tool must keep state, it uses one file in `%APPDATA%\winvski\<tool>\`. The one exception is
+   the manager's `installs.json`, which sits in `%APPDATA%\winvski\` itself because it describes every tool.
 3. **Works without the manager.** The manager is a convenience for updates, never a requirement.
 4. **Ask for admin only when needed.** A tool that needs it embeds `requireAdministrator` in its manifest. The
    manager itself never runs elevated.
@@ -34,17 +30,18 @@ Ground rules for every tool:
 ```
 winvski/
 ├─ Cargo.toml              # [workspace], shared [profile.release], shared dependency versions
+├─ rustfmt.toml            # one format for every crate (120 columns)
 ├─ apps/
 │  ├─ rustree/
 │  ├─ portkilla/
-│  ├─ hostage/
+│  ├─ depsterminator/
 │  └─ winvski/             # the manager
 ├─ crates/
-│  ├─ ui/                  # theme, colours, custom title bar + window drag, buttons, text input
-│  ├─ sys/                 # elevation checks, relaunch-as-admin, single instance, version info
-│  └─ build/               # build.rs helper: embeds manifest, icon and VERSIONINFO for each app
+│  ├─ ui/                  # winvski-ui: the design system (tokens, marks, chrome, controls, Flash, Arm)
+│  ├─ sys/                 # winvski-sys: elevation, relaunch as admin, Explorer, %APPDATA%\winvski\<tool>
+│  └─ build/               # winvski-build: build.rs helper, embeds manifest, icon and VERSIONINFO
 ├─ site/                   # the website, including the generated manifest.json
-├─ tools/                  # icon generator, release scripts
+├─ tools/                  # make_icons.py (all app icons), winvski-sign (manifest signing)
 └─ .github/workflows/
 ```
 
@@ -61,6 +58,28 @@ Why this layout:
 
 `VERSIONINFO` matters: the manager reads the version from an `.exe` it did not install. So every app embeds its
 `CARGO_PKG_VERSION` into the Windows version resource through `crates/build`.
+
+### UI conventions
+
+The design pass (December 2026) settled one look for every app. `crates/ui` implements it; apps use it and keep no
+copies of shared colours or components.
+
+- **One system, distinct layouts.** Every app shares tokens and parts. What sets an app apart is its mark and
+  gradient and a layout built for its job. A new app never copies another app's screen.
+- **Marks.** rustree: treemap blocks, indigo → cyan. portkilla: bolt, cyan → pink. depsterminator: shrinking bars,
+  orange → amber. winvski: a 2×2 grid with one tile per sibling. `tools/make_icons.py` draws the same shapes into
+  each `.ico`.
+- **Neutral UI.** Near-black, opaque windows, no blur or glows. The gradient appears only in the mark, progress and
+  focus. Status colours (danger, warn, ok) carry meaning only.
+- **Two lines per window:** under the title bar and above the bottom bar. Everything between is separated by space.
+- **Chrome.** The shared title bar (mark, name, mono version) uses GPUI's native window control areas in every app.
+  Apps that work better elevated show "Not admin · Restart as admin" in it when they aren't.
+- **Bottom bar.** A 28px mono status bar for messages (an action bar in apps whose main action sits at the bottom).
+  Messages last 4 s, errors 10 s. Shortcuts live in tooltips, not in the status bar.
+- **Destructive actions arm first.** The button turns solid red and reads "Click again…". It disarms after 4 s, on
+  Esc, or when the selection changes.
+- **Keyboard.** Esc disarms, then clears input. F5 rescans or refreshes.
+- **Copy.** Sentence case everywhere.
 
 ---
 

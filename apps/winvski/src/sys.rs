@@ -1,20 +1,20 @@
-//! Win32 plumbing: known folders, version resources, Start menu shortcuts, launching, and the
-//! window-drag workaround shared with portkilla.
+//! Win32 plumbing: known folders, version resources, Start menu shortcuts and launching. Explorer
+//! and the window chrome come from `winvski-sys` and `winvski-ui`.
 
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::{LPARAM, WPARAM};
-use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW};
+use windows::Win32::Storage::FileSystem::{
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW,
+};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, ReleaseCapture};
 use windows::Win32::UI::Shell::{
-    FOLDERID_LocalAppData, FOLDERID_Programs, FOLDERID_RoamingAppData, IShellLinkW, KF_FLAG_CREATE, SHGetKnownFolderPath,
-    ShellExecuteW, ShellLink,
+    FOLDERID_LocalAppData, FOLDERID_Programs, FOLDERID_RoamingAppData, IShellLinkW, KF_FLAG_CREATE,
+    SHGetKnownFolderPath, ShellExecuteW, ShellLink,
 };
-use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SW_SHOWNORMAL, WM_SYSCOMMAND};
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{GUID, HSTRING, Interface, PCWSTR, w};
 
 fn known_folder(id: &GUID) -> Option<PathBuf> {
@@ -58,7 +58,8 @@ pub fn start_menu_dir() -> PathBuf {
     match test_root() {
         Some(root) => root.join("Start Menu").join("Programs"),
         None => known_folder(&FOLDERID_Programs).unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(r"Microsoft\Windows\Start Menu\Programs")
+            PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default())
+                .join(r"Microsoft\Windows\Start Menu\Programs")
         }),
     }
 }
@@ -126,8 +127,8 @@ pub fn create_shortcut(name: &str, target: &Path, description: &str) -> Result<P
     unsafe {
         // Fine if COM is already up on this thread (S_FALSE / RPC_E_CHANGED_MODE).
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let link: IShellLinkW =
-            CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(|e| format!("Shortcut: {}", e.message()))?;
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)
+            .map_err(|e| format!("Shortcut: {}", e.message()))?;
         link.SetPath(&HSTRING::from(target.as_os_str())).map_err(|e| e.message().to_string())?;
         if let Some(dir) = target.parent() {
             link.SetWorkingDirectory(&HSTRING::from(dir.as_os_str())).map_err(|e| e.message().to_string())?;
@@ -151,28 +152,6 @@ pub fn launch(path: &Path) -> Result<(), String> {
         Err("Launch cancelled.".into())
     } else {
         Err(format!("Could not start {} (error {}).", path.display(), result.0 as isize))
-    }
-}
-
-/// Opens Explorer with `path` selected.
-pub fn reveal(path: &Path) {
-    let args = HSTRING::from(format!("/select,\"{}\"", path.display()));
-    unsafe {
-        ShellExecuteW(None, w!("open"), w!("explorer.exe"), &args, PCWSTR::null(), SW_SHOWNORMAL);
-    }
-}
-
-/// Hand the active window to Windows' native move loop, exactly as if the user had grabbed a
-/// real title bar. (gpui 0.2 has no `start_window_move` on Windows.)
-pub fn begin_window_drag() {
-    const SC_DRAGMOVE: usize = 0xF012; // SC_MOVE | HTCAPTION
-    unsafe {
-        let hwnd = GetActiveWindow();
-        if hwnd.is_invalid() {
-            return;
-        }
-        let _ = ReleaseCapture();
-        let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(SC_DRAGMOVE), LPARAM(0));
     }
 }
 

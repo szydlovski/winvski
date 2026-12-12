@@ -90,7 +90,11 @@ fn http_get(url: &str, progress: Option<&Arc<Progress>>) -> Result<Vec<u8>, Stri
         }
     }
     let check = |h: *mut c_void, what: &str| -> Result<Handle, String> {
-        if h.is_null() { Err(format!("{what} failed: {}", windows::core::Error::from_win32().message())) } else { Ok(Handle(h)) }
+        if h.is_null() {
+            Err(format!("{what} failed: {}", windows::core::Error::from_win32().message()))
+        } else {
+            Ok(Handle(h))
+        }
     };
     let err = |what: &str, e: windows::core::Error| format!("{what}: {}", e.message().trim());
 
@@ -105,7 +109,11 @@ fn http_get(url: &str, progress: Option<&Arc<Progress>>) -> Result<Vec<u8>, Stri
     };
     unsafe { WinHttpCrackUrl(&wide, 0, &mut parts) }.map_err(|e| err("Bad URL", e))?;
     let slice = |p: windows::core::PWSTR, len: u32| -> Vec<u16> {
-        if p.is_null() { vec![0] } else { unsafe { std::slice::from_raw_parts(p.0, len as usize) }.iter().copied().chain([0]).collect() }
+        if p.is_null() {
+            vec![0]
+        } else {
+            unsafe { std::slice::from_raw_parts(p.0, len as usize) }.iter().copied().chain([0]).collect()
+        }
     };
     let host = slice(parts.lpszHostName, parts.dwHostNameLength);
     let mut path = slice(parts.lpszUrlPath, parts.dwUrlPathLength);

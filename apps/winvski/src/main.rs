@@ -7,67 +7,70 @@ mod store;
 mod sys;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    Animation, AnimationExt as _, App, Application, Bounds, BoxShadow, Context, ElementId, FontWeight, Hsla, MouseButton,
-    PathPromptOptions, SharedString, TitlebarOptions, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions,
-    div, linear_color_stop, linear_gradient, point, prelude::*, pulsating_between, px, relative, rgb, size,
+    AnyElement, App, Application, Bounds, ClickEvent, Context, Div, ElementId, FocusHandle, FontWeight, KeyDownEvent,
+    PathPromptOptions, SharedString, TitlebarOptions, Window, WindowBounds, WindowOptions, div, prelude::*, px, size,
 };
+use winvski_ui::{self as ui, Kind, Size, Tone, Tool};
 
 use manifest::{AppEntry, Manifest};
 use net::Progress;
 use store::{Installs, State};
 
-// ---------------------------------------------------------------------------
-// Look (shared with portkilla)
-// ---------------------------------------------------------------------------
-
-const UI_FONT: &str = "Segoe UI";
-const MONO_FONT: &str = "Cascadia Mono";
-const ICON_FONT: &str = "Segoe Fluent Icons";
-
-const BG_TOP: u32 = 0x0d0f1a;
-const BG_BOTTOM: u32 = 0x140e24;
-const TEXT: u32 = 0xeef0ff;
-const MUTED: u32 = 0x8a8fb3;
-const CYAN: u32 = 0x22d3ee;
-const VIOLET: u32 = 0xa78bfa;
-const RED: u32 = 0xff4d6d;
-const GREEN: u32 = 0x34d399;
-const AMBER: u32 = 0xfbbf24;
-
-const ICON_APPS: &str = "\u{E71D}";
-const ICON_CLOSE: &str = "\u{E8BB}";
-const ICON_MIN: &str = "\u{E921}";
-const ICON_REFRESH: &str = "\u{E72C}";
-const ICON_SAVE: &str = "\u{E896}";
-const ICON_ADOPT: &str = "\u{E8E5}";
-const ICON_FOLDER: &str = "\u{E838}";
-const ICON_DELETE: &str = "\u{E74D}";
-const ICON_SHIELD: &str = "\u{EA18}";
-
-const WINDOW_W: f32 = 560.;
-const WINDOW_H: f32 = 620.;
-
-fn c(hex: u32, alpha: f32) -> Hsla {
-    let mut color: Hsla = rgb(hex).into();
-    color.a = alpha;
-    color
-}
-
-fn glow(hex: u32, alpha: f32, blur: f32) -> BoxShadow {
-    BoxShadow { color: c(hex, alpha), offset: point(px(0.), px(0.)), blur_radius: px(blur), spread_radius: px(0.) }
-}
-
-fn icon(code: &'static str) -> gpui::Div {
-    div().font_family(ICON_FONT).child(code)
-}
+const WINDOW_W: f32 = 880.;
+const WINDOW_H: f32 = 600.;
+const DETAIL_W: f32 = 270.;
+const GRID_COLUMNS: usize = 3;
 
 fn eid(parts: impl std::fmt::Display) -> ElementId {
     ElementId::from(SharedString::from(parts.to_string()))
+}
+
+/// The tool's own mark, or a neutral one for catalog entries that aren't one of the four apps.
+fn tool_of(id: &str) -> Option<Tool> {
+    Tool::from_name(id)
+}
+
+fn tool_tile(app: &AppEntry, size: f32, raised: bool) -> Div {
+    match tool_of(&app.id) {
+        Some(tool) => ui::mark_tile(tool, size, raised),
+        None => ui::letter_tile(&app.name, size, raised),
+    }
+}
+
+/// Progress in the tool's gradient; unknown tools use the manager's neutral one.
+fn tool_progress(id: &str, fraction: Option<f32>) -> Div {
+    ui::progress(tool_of(id).unwrap_or(Tool::Winvski), fraction)
+}
+
+fn has_update(state: &State) -> bool {
+    matches!(state, State::Installed { update: true, .. } | State::Running { update: true, .. })
+}
+
+/// "just now", "1 min ago", "3 h ago".
+fn ago(elapsed: Duration) -> String {
+    let mins = elapsed.as_secs() / 60;
+    match mins {
+        0 => "just now".into(),
+        1..=59 => format!("{mins} min ago"),
+        _ => format!("{} h ago", mins / 60),
+    }
+}
+
+/// Which catalog tool an exe the user picked is, by its file name: `portkilla.exe`, or
+/// `portkilla-0.2.0.exe` (the longest id the name starts with wins).
+fn match_exe<'a>(apps: &'a [AppEntry], path: &Path) -> Option<&'a AppEntry> {
+    let stem = path.file_stem()?.to_string_lossy().to_lowercase();
+    apps.iter()
+        .filter(|a| {
+            stem == a.id
+                || (stem.starts_with(&a.id) && !stem[a.id.len()..].starts_with(|c: char| c.is_ascii_alphabetic()))
+        })
+        .max_by_key(|a| a.id.len())
 }
 
 // ---------------------------------------------------------------------------
@@ -85,42 +88,72 @@ struct Busy {
     progress: Arc<Progress>,
 }
 
+impl Busy {
+    /// "Installing 42%", or "Installing…" while the size is unknown.
+    fn text(&self) -> String {
+        match self.progress.fraction() {
+            Some(f) if f < 1. => format!("{} {}%", self.label, (f * 100.) as u32),
+            _ => format!("{}…", self.label),
+        }
+    }
+}
+
 struct Manager {
+    focus: FocusHandle,
     source: String,
     catalog: Catalog,
+    /// A catalog fetch is in flight (the last good catalog stays on screen meanwhile).
+    checking: bool,
+    checked_at: Option<Instant>,
     installs: Installs,
     states: Vec<State>,
     busy: HashMap<String, Busy>,
-    /// Tool whose uninstall button was clicked once and waits for confirmation.
-    armed: Option<String>,
-    arm_generation: u64,
-    status: Option<(SharedString, bool)>,
-    status_generation: u64,
+    selected: Option<String>,
+    /// Tool whose Uninstall was clicked once and waits for the second click.
+    arm: ui::Arm<String>,
+    flash: ui::Flash,
     /// The manager replaced itself; offer a restart into the new version.
     restart: Option<PathBuf>,
 }
 
 impl Manager {
-    fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        window.focus(&focus);
         let mut this = Self {
+            focus,
             source: manifest::source_from_env(),
             catalog: Catalog::Loading,
+            checking: false,
+            checked_at: None,
             installs: Installs::load(),
             states: Vec::new(),
             busy: HashMap::new(),
-            armed: None,
-            arm_generation: 0,
-            status: None,
-            status_generation: 0,
+            selected: None,
+            arm: ui::Arm::default(),
+            flash: ui::Flash::default(),
             restart: None,
         };
         this.refresh(cx);
+        // Keep "Catalog checked N min ago" current.
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(30)).await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
         this
     }
 
-    /// Fetches and verifies the catalog (update check on launch and on the refresh button).
+    /// Fetches and verifies the catalog (on launch and on F5).
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.catalog = Catalog::Loading;
+        if self.checking {
+            return;
+        }
+        self.checking = true;
         let source = self.source.clone();
         let task = cx.background_executor().spawn(async move {
             store::sweep_old();
@@ -131,8 +164,12 @@ impl Manager {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             this.update(cx, |view, cx| {
+                view.checking = false;
                 view.catalog = match result {
-                    Ok(m) => Catalog::Ready(m),
+                    Ok(m) => {
+                        view.checked_at = Some(Instant::now());
+                        Catalog::Ready(m)
+                    }
                     Err(e) => Catalog::Failed(e),
                 };
                 view.reload_installs();
@@ -150,28 +187,91 @@ impl Manager {
             Catalog::Ready(m) => m.apps.iter().map(|a| store::state_of(a, &self.installs)).collect(),
             _ => Vec::new(),
         };
+        // Keep the selection on a tool that still exists, else pick the first one.
+        let order = self.order();
+        if !self.selected.as_ref().is_some_and(|id| order.iter().any(|&i| &self.apps()[i].id == id)) {
+            self.selected = order.first().map(|&i| self.apps()[i].id.clone());
+        }
     }
 
-    fn flash(&mut self, text: impl Into<SharedString>, is_error: bool, cx: &mut Context<Self>) {
-        self.status = Some((text.into(), is_error));
-        self.status_generation += 1;
-        let generation = self.status_generation;
-        let secs = if is_error { 8 } else { 4 };
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(secs)).await;
-            this.update(cx, |view, cx| {
-                if view.status_generation == generation {
-                    view.status = None;
+    fn apps(&self) -> &[AppEntry] {
+        match &self.catalog {
+            Catalog::Ready(m) => &m.apps,
+            _ => &[],
+        }
+    }
+
+    /// Installed tools (the manager last), in catalog order.
+    fn installed(&self) -> Vec<usize> {
+        let mut out: Vec<usize> =
+            (0..self.states.len()).filter(|&i| !matches!(self.states[i], State::NotInstalled)).collect();
+        out.sort_by_key(|&i| matches!(self.states[i], State::Running { .. }));
+        out
+    }
+
+    fn not_installed(&self) -> Vec<usize> {
+        (0..self.states.len()).filter(|&i| matches!(self.states[i], State::NotInstalled)).collect()
+    }
+
+    /// Everything selectable, in the order it is drawn.
+    fn order(&self) -> Vec<usize> {
+        let mut all = self.installed();
+        all.extend(self.not_installed());
+        all
+    }
+
+    fn selected_index(&self) -> Option<usize> {
+        let id = self.selected.as_ref()?;
+        self.apps().iter().position(|a| &a.id == id)
+    }
+
+    fn select(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.selected.as_ref() != Some(&id) {
+            self.arm.disarm();
+            self.selected = Some(id);
+            cx.notify();
+        }
+    }
+
+    fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let order = self.order();
+        if order.is_empty() {
+            return;
+        }
+        let at = self.selected_index().and_then(|s| order.iter().position(|&i| i == s));
+        let next = match at {
+            Some(p) => (p as isize + delta).clamp(0, order.len() as isize - 1) as usize,
+            None => 0,
+        };
+        let id = self.apps()[order[next]].id.clone();
+        self.select(id, cx);
+    }
+
+    fn flash(&mut self, text: impl Into<SharedString>, tone: Tone, cx: &mut Context<Self>) {
+        ui::Flash::show(self, cx, |m| &mut m.flash, text, tone);
+    }
+
+    fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        match event.keystroke.key.as_str() {
+            "f5" => self.refresh(cx),
+            "escape" => {
+                if self.arm.any() {
+                    self.arm.disarm();
                     cx.notify();
                 }
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
+            }
+            "enter" => {
+                if let Some(i) = self.selected_index() {
+                    self.open(i, cx);
+                }
+            }
+            "left" | "up" => self.step(-1, cx),
+            "right" | "down" => self.step(1, cx),
+            _ => {}
+        }
     }
 
-    /// Runs blocking work for one tool off the UI thread, with a progress bar on its row.
+    /// Runs blocking work for one tool off the UI thread, with progress on its tile.
     fn run(
         &mut self,
         id: String,
@@ -192,14 +292,19 @@ impl Manager {
                 view.busy.remove(&id);
                 view.reload_installs();
                 match result {
-                    Ok(msg) => view.flash(msg, false, cx),
-                    Err(e) => view.flash(e, true, cx),
+                    Ok(msg) => {
+                        if id == store::SELF_ID && label == "Updating" {
+                            view.restart = std::env::current_exe().ok();
+                        }
+                        view.flash(msg, Tone::Ok, cx)
+                    }
+                    Err(e) => view.flash(e, Tone::Danger, cx),
                 }
             })
             .ok();
         })
         .detach();
-        // Redraw the progress bar while the work runs.
+        // Redraw the progress while the work runs.
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(80)).await;
@@ -220,80 +325,57 @@ impl Manager {
 
     fn install(&mut self, app: AppEntry, cx: &mut Context<Self>) {
         let source = self.source.clone();
-        self.run(app.id.clone(), "installing", cx, move |p| {
+        self.run(app.id.clone(), "Installing", cx, move |p| {
             let i = store::install(&app, &source, Some(&p))?;
-            Ok(format!("{} {} installed{}", app.name, i.version, if i.shortcut.is_some() { ", Start menu shortcut added" } else { "" }))
+            Ok(format!(
+                "{} {} installed{}",
+                app.name,
+                i.version,
+                if i.shortcut.is_some() { ", Start menu shortcut added" } else { "" }
+            ))
         });
     }
 
     fn update(&mut self, app: AppEntry, cx: &mut Context<Self>) {
         let source = self.source.clone();
         if app.id == store::SELF_ID {
-            let id = app.id.clone();
-            self.run(id, "updating", cx, move |p| {
+            self.run(app.id.clone(), "Updating", cx, move |p| {
                 store::self_update(&app, &source, Some(&p))?;
                 Ok(format!("winvski {} is ready, restart to use it", app.latest.version))
             });
-            if let Ok(me) = std::env::current_exe() {
-                self.restart_when_done(me, cx);
-            }
             return;
         }
-        self.run(app.id.clone(), "updating", cx, move |p| {
+        self.run(app.id.clone(), "Updating", cx, move |p| {
             let i = store::update(&app, &source, Some(&p))?;
             Ok(format!("{} updated to {}", app.name, i.version))
         });
     }
 
-    /// After a self-update succeeds, offer the restart (the running exe is now `.old`).
-    fn restart_when_done(&mut self, me: PathBuf, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_millis(200)).await;
-                let done = this.update(cx, |view, _| !view.busy.contains_key(store::SELF_ID)).unwrap_or(true);
-                if done {
-                    break;
-                }
-            }
-            this.update(cx, |view, cx| {
-                // Only if the new exe is in place (the status says otherwise on failure).
-                if view.status.as_ref().is_some_and(|(_, err)| !err) {
-                    view.restart = Some(me);
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
+    fn update_all(&mut self, cx: &mut Context<Self>) {
+        let due: Vec<AppEntry> = self
+            .apps()
+            .iter()
+            .zip(&self.states)
+            .filter(|(a, s)| has_update(s) && !(a.id == store::SELF_ID && self.restart.is_some()))
+            .map(|(a, _)| a.clone())
+            .collect();
+        for app in due {
+            self.update(app, cx);
+        }
     }
 
     fn uninstall_clicked(&mut self, app: AppEntry, cx: &mut Context<Self>) {
-        if self.armed.as_deref() != Some(app.id.as_str()) {
-            self.armed = Some(app.id.clone());
-            self.arm_generation += 1;
-            let generation = self.arm_generation;
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(Duration::from_secs(3)).await;
-                this.update(cx, |view, cx| {
-                    if view.arm_generation == generation {
-                        view.armed = None;
-                        cx.notify();
-                    }
-                })
-                .ok();
-            })
-            .detach();
-            cx.notify();
+        if !ui::Arm::click(self, cx, |m| &mut m.arm, app.id.clone()) {
             return;
         }
-        self.armed = None;
-        self.run(app.id.clone(), "removing", cx, move |_| match store::uninstall(&app.id)? {
+        self.run(app.id.clone(), "Removing", cx, move |_| match store::uninstall(&app.id)? {
             Some(i) if i.managed => Ok(format!("{} uninstalled", app.name)),
             Some(i) => Ok(format!("Stopped tracking {}; {} was left in place", app.name, i.path.display())),
             None => Ok(format!("{} was not installed", app.name)),
         });
     }
 
+    /// Track a copy of `app` the user already has ("Locate…" for a tracked copy that moved).
     fn adopt(&mut self, app: AppEntry, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -304,23 +386,57 @@ impl Manager {
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
-            this.update(cx, |view, cx| {
-                view.run(app.id.clone(), "adopting", cx, move |_| {
-                    let (i, how) = store::adopt(&app, &path)?;
-                    Ok(match how {
-                        store::VersionSource::Resource => format!("Tracking {} {} in place", app.name, i.version),
-                        store::VersionSource::MatchesLatest => {
-                            format!("Tracking {} {} in place (matches the latest release)", app.name, i.version)
-                        }
-                        store::VersionSource::Unknown => {
-                            format!("Tracking {} in place; it has no version info, so an update is offered", app.name)
-                        }
-                    })
-                });
+            this.update(cx, |view, cx| view.adopt_path(app, path, cx)).ok();
+        })
+        .detach();
+    }
+
+    /// "Add an exe…": pick any exe; which tool it is comes from its file name, else the tool
+    /// selected under More tools.
+    fn add_exe(&mut self, cx: &mut Context<Self>) {
+        let fallback = self
+            .selected_index()
+            .filter(|&i| matches!(self.states[i], State::NotInstalled))
+            .map(|i| self.apps()[i].clone());
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Track a winvski tool you already have".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            this.update(cx, |view, cx| match match_exe(view.apps(), &path).cloned().or(fallback) {
+                Some(app) => view.adopt_path(app, path, cx),
+                None => {
+                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    view.flash(
+                        format!("Couldn't tell which tool {name} is. Select it under More tools and try again."),
+                        Tone::Danger,
+                        cx,
+                    );
+                }
             })
             .ok();
         })
         .detach();
+    }
+
+    fn adopt_path(&mut self, app: AppEntry, path: PathBuf, cx: &mut Context<Self>) {
+        self.selected = Some(app.id.clone());
+        self.run(app.id.clone(), "Adding", cx, move |_| {
+            let (i, how) = store::adopt(&app, &path)?;
+            Ok(match how {
+                store::VersionSource::Resource => format!("Tracking {} {} in place", app.name, i.version),
+                store::VersionSource::MatchesLatest => {
+                    format!("Tracking {} {} in place (matches the latest release)", app.name, i.version)
+                }
+                store::VersionSource::Unknown => {
+                    format!("Tracking {} in place; it has no version info, so an update is offered", app.name)
+                }
+            })
+        });
     }
 
     fn save_as(&mut self, app: AppEntry, cx: &mut Context<Self>) {
@@ -330,7 +446,7 @@ impl Manager {
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(dest))) = rx.await else { return };
             this.update(cx, |view, cx| {
-                view.run(app.id.clone(), "downloading", cx, move |p| {
+                view.run(app.id.clone(), "Downloading", cx, move |p| {
                     store::save_as(&app, &source, &dest, Some(&p))?;
                     Ok(format!("Saved {} {} to {} (verified)", app.name, app.latest.version, dest.display()))
                 });
@@ -345,515 +461,509 @@ impl Manager {
         let task = cx.background_executor().spawn(async move { sys::launch(&path) });
         cx.spawn(async move |this, cx| {
             if let Err(e) = task.await {
-                this.update(cx, |view, cx| view.flash(e, true, cx)).ok();
+                this.update(cx, |view, cx| view.flash(e, Tone::Danger, cx)).ok();
             }
         })
         .detach();
+    }
+
+    /// Double-click or Enter: start the tool if there is a copy to start.
+    fn open(&mut self, i: usize, cx: &mut Context<Self>) {
+        if let Some(State::Installed { install, missing: false, .. }) = self.states.get(i) {
+            let path = install.path.clone();
+            self.launch(path, cx);
+        }
     }
 
     // -----------------------------------------------------------------------
     // View
     // -----------------------------------------------------------------------
 
-    fn titlebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let loading = matches!(self.catalog, Catalog::Loading);
+    fn heading(label: &'static str) -> Div {
         div()
             .flex()
-            .flex_none()
-            .h(px(40.))
-            .child(
-                div()
-                    .id("drag")
-                    .flex()
-                    .flex_1()
-                    .items_center()
-                    .gap(px(8.))
-                    .pl(px(16.))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                        cx.stop_propagation();
-                        sys::begin_window_drag();
-                    })
-                    .child(icon(ICON_APPS).text_size(px(12.)).text_color(c(CYAN, 0.9)))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(c(MUTED, 0.8))
-                            .child("winvski"),
-                    )
-                    .child(
-                        div()
-                            .font_family(MONO_FONT)
-                            .text_size(px(10.5))
-                            .text_color(c(MUTED, 0.45))
-                            .child(env!("CARGO_PKG_VERSION")),
-                    ),
-            )
-            .child(
-                chrome_button("refresh", ICON_REFRESH, false)
-                    .when(loading, |d| d.opacity(0.35))
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        if !matches!(view.catalog, Catalog::Loading) {
-                            view.refresh(cx);
-                        }
-                    })),
-            )
-            .child(chrome_button("min", ICON_MIN, false).on_click(|_, window, _| window.minimize_window()))
-            .child(chrome_button("close", ICON_CLOSE, true).on_click(|_, _, cx| cx.quit()))
+            .items_center()
+            .gap(px(12.))
+            .h(px(28.))
+            .child(div().flex_1().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(label))
     }
 
-    fn header(&self) -> impl IntoElement {
-        let (dot, line): (u32, String) = match &self.catalog {
-            Catalog::Loading => (CYAN, "checking the catalog…".into()),
-            Catalog::Failed(_) => (RED, "catalog unavailable".into()),
-            Catalog::Ready(m) => {
-                let updates = self
-                    .states
-                    .iter()
-                    .filter(|s| matches!(s, State::Installed { update: true, .. } | State::Running { update: true, .. }))
-                    .count();
-                let installed = self.states.iter().filter(|s| matches!(s, State::Installed { .. })).count();
-                let mut line = format!("{} tools · {installed} installed", m.apps.len());
-                if updates > 0 {
-                    line.push_str(&format!(" · {updates} update{}", if updates == 1 { "" } else { "s" }));
-                }
-                (if updates > 0 { AMBER } else { GREEN }, line)
+    fn left(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let installed = self.installed();
+        let more = self.not_installed();
+        let updates = installed.iter().filter(|&&i| has_update(&self.states[i])).count();
+
+        let header = Self::heading("Installed")
+            .when(updates > 0, |d| {
+                d.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(ui::color(ui::WARN))
+                        .child(format!("{updates} update{}", if updates == 1 { "" } else { "s" })),
+                )
+                .child(
+                    ui::button("update-all", "Update all", Kind::Primary, Size::Small)
+                        .on_click(cx.listener(|v, _, _, cx| v.update_all(cx))),
+                )
+            })
+            .child(
+                ui::icon_button("refresh", ui::glyph::REFRESH, "Check the catalog again (F5)")
+                    .when(self.checking, |d| d.opacity(0.35))
+                    .on_click(cx.listener(|v, _, _, cx| v.refresh(cx))),
+            );
+
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for chunk in installed.chunks(GRID_COLUMNS) {
+            let mut row = div().flex().gap(px(8.));
+            for &i in chunk {
+                row = row.child(self.tile(i, cx));
             }
-        };
-        div()
+            for _ in chunk.len()..GRID_COLUMNS {
+                row = row.child(div().flex_1());
+            }
+            rows.push(row.into_any_element());
+        }
+
+        let installed_section = div()
             .flex()
             .flex_col()
-            .gap(px(6.))
+            .flex_none()
+            .gap(px(12.))
+            .child(header)
+            .child(div().flex().flex_col().gap(px(8.)).children(rows))
+            .when(installed.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(ui::color(ui::MUTED))
+                        .child("Nothing installed yet. Install a tool below, or add an exe you already have."),
+                )
+            });
+
+        let more_section = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(px(4.))
             .child(
-                div()
-                    .text_size(px(26.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(c(TEXT, 1.))
-                    .child("Tools"),
+                Self::heading("More tools").mb(px(8.)).child(
+                    ui::link("add-exe", "Add an exe…")
+                        .tooltip(ui::tip("Track a copy you downloaded yourself"))
+                        .on_click(cx.listener(|v, _, _, cx| v.add_exe(cx))),
+                ),
             )
+            .children(more.iter().map(|&i| self.more_row(i, cx).into_any_element()))
+            .when(more.is_empty(), |d| {
+                d.child(div().text_size(px(12.)).text_color(ui::color(ui::MUTED)).child("Every tool is installed."))
+            });
+
+        div()
+            .id("left")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .gap(px(28.))
+            .px(px(20.))
+            .py(px(24.))
+            .overflow_y_scroll()
+            .child(installed_section)
+            .child(more_section)
+    }
+
+    fn tile(&self, i: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let app = &self.apps()[i];
+        let state = &self.states[i];
+        let selected = self.selected.as_ref() == Some(&app.id);
+        let latest = &app.latest.version;
+        let mono = |text: String, hex: u32| {
+            div()
+                .font_family(ui::MONO)
+                .text_size(px(11.))
+                .text_color(ui::color(hex))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(text)
+        };
+
+        let status: AnyElement = if let Some(b) = self.busy.get(&app.id) {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(mono(b.text(), ui::DIM))
+                .child(tool_progress(&app.id, b.progress.fraction()))
+                .into_any_element()
+        } else {
+            match state {
+                State::Running { .. } if self.restart.is_some() => {
+                    mono("Restart to update".into(), ui::WARN).into_any_element()
+                }
+                State::Running { version, update: true } => {
+                    mono(format!("{version} → {latest}"), ui::WARN).into_any_element()
+                }
+                State::Running { version, .. } => div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(mono(version.clone(), ui::DIM))
+                    .child(ui::chip("Running", Some(ui::OK)))
+                    .into_any_element(),
+                State::Installed { missing: true, .. } => {
+                    div().flex().child(ui::chip("Missing", Some(ui::DANGER))).into_any_element()
+                }
+                State::Installed { version, update: true, .. } => {
+                    mono(format!("{version} → {latest}"), ui::WARN).into_any_element()
+                }
+                State::Installed { version, .. } => mono(version.clone(), ui::DIM).into_any_element(),
+                State::NotInstalled => mono(latest.clone(), ui::DIM).into_any_element(),
+            }
+        };
+
+        let id = app.id.clone();
+        div()
+            .id(eid(format!("tile-{}", app.id)))
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .gap(px(14.))
+            .p(px(16.))
+            .rounded(px(12.))
+            .cursor_pointer()
+            .when(selected, |d| d.bg(ui::color(ui::RAISED)))
+            .hover(|s| s.bg(ui::color(ui::RAISED)))
+            .on_click(cx.listener(move |v, e: &ClickEvent, _, cx| {
+                v.select(id.clone(), cx);
+                if e.click_count() >= 2 {
+                    v.open(i, cx);
+                }
+            }))
+            .child(tool_tile(app, 44., selected))
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_size(px(12.))
-                    .text_color(c(MUTED, 0.9))
-                    .child(div().size(px(6.)).rounded(px(3.)).bg(c(dot, 1.)).shadow(vec![glow(dot, 0.9, 8.)]))
-                    .child(line),
+                    .flex_col()
+                    .w_full()
+                    .gap(px(3.))
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(app.name.clone()),
+                    )
+                    .child(status),
             )
-            .child(div().h(px(2.)).mt(px(6.)).rounded(px(1.)).bg(linear_gradient(
-                90.,
-                linear_color_stop(c(CYAN, 0.5), 0.),
-                linear_color_stop(c(VIOLET, 0.5), 1.),
-            )))
     }
 
-    fn body(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        match &self.catalog {
-            Catalog::Loading => div().into_any_element(),
-            Catalog::Failed(e) => div()
+    fn more_row(&self, i: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let app = &self.apps()[i];
+        let selected = self.selected.as_ref() == Some(&app.id);
+        let action: AnyElement = match self.busy.get(&app.id) {
+            Some(b) => div()
                 .flex()
                 .flex_col()
-                .gap(px(10.))
-                .child(note(RED, e.clone()))
-                .child(
-                    div()
-                        .font_family(MONO_FONT)
-                        .text_size(px(11.))
-                        .text_color(c(MUTED, 0.6))
-                        .child(self.source.clone()),
-                )
+                .flex_none()
+                .w(px(110.))
+                .gap(px(6.))
+                .child(div().font_family(ui::MONO).text_size(px(11.)).text_color(ui::color(ui::DIM)).child(b.text()))
+                .child(tool_progress(&app.id, b.progress.fraction()))
                 .into_any_element(),
-            Catalog::Ready(m) => {
-                let rows: Vec<_> = m
-                    .apps
-                    .iter()
-                    .zip(&self.states)
-                    .enumerate()
-                    .map(|(i, (app, state))| self.row(app, state, i > 0, cx).into_any_element())
-                    .collect();
+            None => {
+                let a = app.clone();
+                ui::button(eid(format!("install-{}", app.id)), "Install", Kind::Secondary, Size::Small)
+                    .on_click(cx.listener(move |v, _, _, cx| {
+                        cx.stop_propagation();
+                        v.install(a.clone(), cx)
+                    }))
+                    .into_any_element()
+            }
+        };
+        let id = app.id.clone();
+        div()
+            .id(eid(format!("more-{}", app.id)))
+            .flex()
+            .items_center()
+            .gap(px(14.))
+            .mx(px(-10.))
+            .px(px(10.))
+            .py(px(8.))
+            .rounded(px(12.))
+            .cursor_pointer()
+            .when(selected, |d| d.bg(ui::color(ui::RAISED)))
+            .hover(|s| s.bg(ui::color(ui::RAISED)))
+            .on_click(cx.listener(move |v, _, _, cx| v.select(id.clone(), cx)))
+            .child(tool_tile(app, 44., selected))
+            .child(
                 div()
-                    .id("rows")
                     .flex()
                     .flex_col()
                     .flex_1()
-                    .min_h_0()
-                    .mx(px(-24.))
-                    .px(px(24.))
-                    .overflow_y_scroll()
-                    .children(rows)
-                    .into_any_element()
-            }
-        }
+                    .min_w_0()
+                    .gap(px(3.))
+                    .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(app.name.clone()))
+                    .when(!app.tagline.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(ui::color(ui::MUTED))
+                                .truncate()
+                                .child(app.tagline.clone()),
+                        )
+                    }),
+            )
+            .child(action)
     }
 
-    fn row(&self, app: &AppEntry, state: &State, divider: bool, cx: &mut Context<Self>) -> impl IntoElement {
-        let id = app.id.clone();
-        let busy = self.busy.get(&id);
+    fn detail(&self, i: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let app = &self.apps()[i];
+        let state = &self.states[i];
         let latest = app.latest.version.clone();
+        let busy = self.busy.get(&app.id);
 
-        // Status line under the name.
-        let (chip, chip_color, detail): (&str, u32, String) = match state {
-            State::NotInstalled => ("", MUTED, format!("latest {latest}")),
-            State::Running { version, update: true } => ("update", AMBER, format!("{version} → {latest} · this manager")),
-            State::Running { version, .. } => ("running", GREEN, format!("{version} · this manager")),
-            State::Installed { install, missing: true, .. } => ("missing", RED, install.path.display().to_string()),
-            State::Installed { install, version, update, .. } => {
-                let kind = if install.managed { "installed" } else { "tracked" };
-                let where_ = if install.managed { String::new() } else { format!(" · {}", install.path.display()) };
-                if *update {
-                    ("update", AMBER, format!("{version} → {latest}{where_}"))
-                } else {
-                    (kind, if install.managed { GREEN } else { CYAN }, format!("{version}{where_}"))
+        // The one main action.
+        let primary: Option<AnyElement> = if let Some(b) = busy {
+            Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .gap(px(10.))
+                    .child(ui::button("primary", b.text(), Kind::Disabled, Size::Regular).w_full())
+                    .child(tool_progress(&app.id, b.progress.fraction()))
+                    .into_any_element(),
+            )
+        } else {
+            let a = app.clone();
+            let primary = |label: &'static str| ui::button("primary", label, Kind::Primary, Size::Regular).w_full();
+            match state {
+                State::NotInstalled => Some(
+                    primary("Install")
+                        .on_click(cx.listener(move |v, _, _, cx| v.install(a.clone(), cx)))
+                        .into_any_element(),
+                ),
+                State::Running { update, .. } => match &self.restart {
+                    Some(me) => {
+                        let me = me.clone();
+                        Some(
+                            primary("Restart")
+                                .on_click(cx.listener(move |v, _, _, cx| match sys::launch(&me) {
+                                    Ok(()) => cx.quit(),
+                                    Err(e) => v.flash(e, Tone::Danger, cx),
+                                }))
+                                .into_any_element(),
+                        )
+                    }
+                    None if *update => Some(
+                        primary("Update")
+                            .on_click(cx.listener(move |v, _, _, cx| v.update(a.clone(), cx)))
+                            .into_any_element(),
+                    ),
+                    None => None,
+                },
+                State::Installed { install, missing: true, .. } if !install.managed => Some(
+                    primary("Locate…")
+                        .on_click(cx.listener(move |v, _, _, cx| v.adopt(a.clone(), cx)))
+                        .into_any_element(),
+                ),
+                State::Installed { missing: true, .. } => Some(
+                    primary("Reinstall")
+                        .on_click(cx.listener(move |v, _, _, cx| v.update(a.clone(), cx)))
+                        .into_any_element(),
+                ),
+                State::Installed { update: true, .. } => Some(
+                    primary("Update")
+                        .on_click(cx.listener(move |v, _, _, cx| v.update(a.clone(), cx)))
+                        .into_any_element(),
+                ),
+                State::Installed { install, .. } => {
+                    let path = install.path.clone();
+                    Some(
+                        primary("Open")
+                            .on_click(cx.listener(move |v, _, _, cx| v.launch(path.clone(), cx)))
+                            .into_any_element(),
+                    )
                 }
             }
         };
 
-        // Actions.
-        let mut primary: Vec<gpui::AnyElement> = Vec::new();
-        let mut secondary: Vec<gpui::AnyElement> = Vec::new();
-        if let Some(b) = busy {
-            primary.push(
-                div()
-                    .text_size(px(12.))
-                    .text_color(c(CYAN, 0.9))
-                    .child(match b.progress.fraction() {
-                        Some(f) if f < 1. => format!("{} {}%", b.label, (f * 100.) as u32),
-                        _ => format!("{}…", b.label),
-                    })
-                    .into_any_element(),
-            );
-        } else {
-            let a = app.clone();
-            match state {
-                State::NotInstalled => {
-                    primary.push(
-                        pill(eid(format!("install-{id}")), "Install", CYAN, true)
-                            .on_click(cx.listener(move |v, _, _, cx| v.install(a.clone(), cx)))
-                            .into_any_element(),
-                    );
-                    let a = app.clone();
-                    secondary.push(
-                        icon_button(eid(format!("adopt-{id}")), ICON_ADOPT, "Track a copy you already have")
-                            .on_click(cx.listener(move |v, _, _, cx| v.adopt(a.clone(), cx)))
-                            .into_any_element(),
-                    );
+        // Version status, quietly, in mono.
+        let mut facts: Vec<(String, u32)> = Vec::new();
+        match state {
+            State::NotInstalled => facts.push((format!("{latest} · not installed"), ui::DIM)),
+            State::Running { version, update } => {
+                if *update {
+                    facts.push((format!("{version} → {latest}"), ui::WARN));
+                } else {
+                    facts.push((format!("{version} · up to date"), ui::DIM));
                 }
-                State::Running { update, .. } => {
-                    if let Some(me) = self.restart.clone() {
-                        primary.push(
-                            pill("restart".into(), "Restart", GREEN, true)
-                                .on_click(cx.listener(move |v, _, _, cx| match sys::launch(&me) {
-                                    Ok(()) => cx.quit(),
-                                    Err(e) => v.flash(e, true, cx),
-                                }))
-                                .into_any_element(),
-                        );
-                    } else if *update {
-                        primary.push(
-                            pill(eid(format!("update-{id}")), "Update", AMBER, true)
-                                .on_click(cx.listener(move |v, _, _, cx| v.update(a.clone(), cx)))
-                                .into_any_element(),
-                        );
-                    }
+                facts.push(("This manager".into(), ui::DIM));
+            }
+            State::Installed { install, version, update, missing } => {
+                if *missing {
+                    facts.push(("Missing".into(), ui::DANGER));
+                } else if *update {
+                    facts.push((format!("{version} → {latest}"), ui::WARN));
+                } else {
+                    facts.push((format!("{version} · up to date"), ui::DIM));
                 }
-                State::Installed { install, update, missing, .. } => {
-                    if *missing && !install.managed {
-                        let a = app.clone();
-                        primary.push(
-                            pill(eid(format!("adopt-{id}")), "Locate…", CYAN, false)
-                                .on_click(cx.listener(move |v, _, _, cx| v.adopt(a.clone(), cx)))
-                                .into_any_element(),
-                        );
-                    } else if *missing || *update {
-                        primary.push(
-                            pill(eid(format!("update-{id}")), if *missing { "Reinstall" } else { "Update" }, AMBER, true)
-                                .on_click(cx.listener(move |v, _, _, cx| v.update(a.clone(), cx)))
-                                .into_any_element(),
-                        );
+                if !install.managed || *missing {
+                    if !install.managed {
+                        facts.push(("Tracked in place".into(), ui::DIM));
                     }
-                    if !*missing {
-                        let path = install.path.clone();
-                        primary.push(
-                            pill(eid(format!("open-{id}")), "Open", CYAN, !*update)
-                                .on_click(cx.listener(move |v, _, _, cx| v.launch(path.clone(), cx)))
-                                .into_any_element(),
-                        );
-                        let path = install.path.clone();
-                        secondary.push(
-                            icon_button(eid(format!("reveal-{id}")), ICON_FOLDER, "Show in Explorer")
-                                .on_click(move |_, _, _| sys::reveal(&path))
-                                .into_any_element(),
-                        );
-                    }
-                    let armed = self.armed.as_deref() == Some(id.as_str());
-                    let a = app.clone();
-                    let label = if install.managed { "Uninstall" } else { "Stop tracking" };
-                    let button = if armed {
-                        pill(eid(format!("rm-{id}")), "sure?", RED, true)
-                            .on_click(cx.listener(move |v, _, _, cx| v.uninstall_clicked(a.clone(), cx)))
-                            .with_animation(
-                                eid(format!("armed-{id}")),
-                                Animation::new(Duration::from_millis(700))
-                                    .repeat()
-                                    .with_easing(pulsating_between(0.75, 1.)),
-                                |el, t| el.opacity(t),
-                            )
-                            .into_any_element()
-                    } else {
-                        icon_button(eid(format!("rm-{id}")), ICON_DELETE, label)
-                            .hover(|s| s.text_color(c(RED, 1.)))
-                            .on_click(cx.listener(move |v, _, _, cx| v.uninstall_clicked(a.clone(), cx)))
-                            .into_any_element()
-                    };
-                    secondary.push(button);
+                    facts.push((install.path.display().to_string(), ui::DIM));
                 }
             }
-            let a = app.clone();
-            secondary.push(
-                icon_button(eid(format!("save-{id}")), ICON_SAVE, "Save as… (download only)")
-                    .on_click(cx.listener(move |v, _, _, cx| v.save_as(a.clone(), cx)))
+        }
+        if app.admin {
+            facts.push(("Needs admin".into(), ui::DIM));
+        }
+
+        // Quiet actions at the bottom.
+        let mut links: Vec<AnyElement> = Vec::new();
+        let reveal_path = match state {
+            State::Installed { install, missing: false, .. } => Some(install.path.clone()),
+            State::Running { .. } => std::env::current_exe().ok(),
+            _ => None,
+        };
+        if let Some(path) = reveal_path {
+            links.push(
+                ui::link("reveal", "Show in Explorer")
+                    .on_click(move |_, _, _| winvski_sys::explorer::reveal(&path.display().to_string()))
                     .into_any_element(),
             );
         }
-
-        let progress_bar = busy.map(|b| {
-            let track = div().h(px(2.)).rounded(px(1.)).bg(c(0xffffff, 0.06)).overflow_hidden();
-            match b.progress.fraction() {
-                Some(f) => track
-                    .child(div().h_full().w(relative(f.max(0.02))).bg(c(CYAN, 0.9)).shadow(vec![glow(CYAN, 0.8, 6.)]))
-                    .into_any_element(),
-                None => track
-                    .child(div().h_full().w_full().bg(c(CYAN, 0.8)))
-                    .with_animation(
-                        eid(format!("busy-{id}")),
-                        Animation::new(Duration::from_millis(900)).repeat().with_easing(pulsating_between(0.3, 1.)),
-                        |el, t| el.opacity(t),
-                    )
-                    .into_any_element(),
-            }
-        });
+        let a = app.clone();
+        links.push(
+            ui::link("save", "Save a copy…")
+                .tooltip(ui::tip("Download and verify the latest release, without installing it"))
+                .on_click(cx.listener(move |v, _, _, cx| v.save_as(a.clone(), cx)))
+                .into_any_element(),
+        );
+        if let State::Installed { install, .. } = state
+            && busy.is_none()
+        {
+            let a = app.clone();
+            let (label, armed_label) = if install.managed {
+                ("Uninstall", "Click again to uninstall")
+            } else {
+                ("Stop tracking", "Click again to stop tracking")
+            };
+            let el = if self.arm.is(&app.id) {
+                ui::pulse(
+                    ui::button("uninstall", armed_label, Kind::Armed, Size::Small)
+                        .on_click(cx.listener(move |v, _, _, cx| v.uninstall_clicked(a.clone(), cx))),
+                    true,
+                )
+            } else {
+                ui::link("uninstall", label)
+                    .when(!install.managed, |d| d.tooltip(ui::tip("Forget this copy; the file stays where it is")))
+                    .on_click(cx.listener(move |v, _, _, cx| v.uninstall_clicked(a.clone(), cx)))
+                    .into_any_element()
+            };
+            links.push(div().flex().child(el).into_any_element());
+        }
 
         div()
             .flex()
             .flex_col()
-            .flex_none()
-            .gap(px(8.))
-            .py(px(14.))
-            .when(divider, |d| d.border_t_1().border_color(c(0xffffff, 0.06)))
+            .size_full()
+            .gap(px(20.))
+            .child(
+                div().flex().flex_col().flex_none().gap(px(12.)).child(tool_tile(app, 52., false)).child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(app.name.clone()))
+                        .when(!app.tagline.is_empty(), |d| {
+                            d.child(
+                                div().text_size(px(12.)).text_color(ui::color(ui::MUTED)).child(app.tagline.clone()),
+                            )
+                        }),
+                ),
+            )
+            .children(primary)
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(3.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .child(
-                                        div()
-                                            .text_size(px(15.))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(c(TEXT, 1.))
-                                            .child(app.name.clone()),
-                                    )
-                                    .when(app.admin, |d| {
-                                        d.child(icon(ICON_SHIELD).text_size(px(11.)).text_color(c(AMBER, 0.7)))
-                                    })
-                                    .when(!chip.is_empty(), |d| d.child(chip_el(chip, chip_color))),
-                            )
-                            .when(!app.tagline.is_empty(), |d| {
-                                d.child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .text_color(c(MUTED, 0.9))
-                                        .truncate()
-                                        .child(app.tagline.clone()),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .font_family(MONO_FONT)
-                                    .text_size(px(10.5))
-                                    .text_color(c(MUTED, 0.55))
-                                    .truncate()
-                                    .child(detail),
-                            ),
-                    )
-                    .child(div().flex().flex_none().items_center().gap(px(2.)).children(secondary))
-                    .child(div().flex().flex_none().items_center().gap(px(6.)).children(primary)),
+                    .flex_col()
+                    .flex_none()
+                    .font_family(ui::MONO)
+                    .text_size(px(11.))
+                    .line_height(px(17.6))
+                    .children(facts.into_iter().map(|(text, hex)| div().text_color(ui::color(hex)).child(text))),
             )
-            .children(progress_bar)
+            .child(div().flex_1())
+            .child(div().flex().flex_col().flex_none().gap(px(12.)).children(links))
     }
 
-    fn footer(&self) -> impl IntoElement {
-        let base = div().flex().flex_none().items_center().h(px(36.)).px(px(24.)).text_size(px(11.5));
-        if let Some((text, is_error)) = &self.status {
-            let color = if *is_error { RED } else { GREEN };
-            return base.text_color(c(color, 0.95)).child(div().truncate().child(text.clone())).into_any_element();
+    fn status(&self) -> (String, Tone) {
+        if let Some((text, tone)) = self.flash.get() {
+            return (text.to_string(), tone);
         }
+        if self.checking {
+            return ("Checking the catalog…".into(), Tone::Dim);
+        }
+        if let Catalog::Failed(e) = &self.catalog {
+            return (e.clone(), Tone::Danger);
+        }
+        let checked = self.checked_at.map(|t| ago(t.elapsed())).unwrap_or_default();
         if self.source != manifest::DEFAULT_SOURCE {
-            return base
-                .font_family(MONO_FONT)
-                .text_size(px(10.5))
-                .text_color(c(AMBER, 0.6))
-                .child(div().truncate().child(format!("catalog: {}", self.source)))
-                .into_any_element();
+            return (format!("Catalog {} · checked {checked}", self.source), Tone::Warn);
         }
-        base.into_any_element()
+        (format!("Catalog checked {checked}"), Tone::Dim)
     }
 }
 
 impl Render for Manager {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let body: AnyElement = match &self.catalog {
+            Catalog::Loading => ui::empty_state("Checking the catalog…", "").into_any_element(),
+            Catalog::Failed(e) => ui::empty_state("Catalog unavailable", e.clone())
+                .px(px(40.))
+                .child(div().text_size(px(12.)).text_color(ui::color(ui::DIM)).child("Press F5 to try again"))
+                .into_any_element(),
+            Catalog::Ready(_) => div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .child(self.left(cx))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_none()
+                        .w(px(DETAIL_W))
+                        .border_l_1()
+                        .border_color(ui::color(ui::LINE))
+                        .px(px(20.))
+                        .py(px(24.))
+                        .children(self.selected_index().map(|i| self.detail(i, cx))),
+                )
+                .into_any_element(),
+        };
+        let (text, tone) = self.status();
         div()
             .id("root")
-            .relative()
+            .key_context("Manager")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::on_key))
             .flex()
             .flex_col()
             .size_full()
             .overflow_hidden()
-            .font_family(UI_FONT)
-            .text_color(c(TEXT, 1.))
-            .bg(linear_gradient(
-                165.,
-                linear_color_stop(c(BG_TOP, 0.95), 0.),
-                linear_color_stop(c(BG_BOTTOM, 0.97), 1.),
-            ))
-            .child(
-                div().absolute().top(px(-20.)).right(px(40.)).size(px(30.)).rounded(px(15.)).shadow(vec![BoxShadow {
-                    color: c(CYAN, 0.14),
-                    offset: point(px(0.), px(0.)),
-                    blur_radius: px(120.),
-                    spread_radius: px(50.),
-                }]),
-            )
-            .child(self.titlebar(cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .gap(px(8.))
-                    .px(px(24.))
-                    .pt(px(12.))
-                    .child(self.header())
-                    .child(self.body(cx)),
-            )
-            .child(self.footer())
+            .font_family(ui::font())
+            .bg(ui::color(ui::BG))
+            .text_color(ui::color(ui::TEXT))
+            .child(ui::title_bar(Tool::Winvski, env!("CARGO_PKG_VERSION"), true, None))
+            .child(body)
+            .child(ui::status_bar(text, tone))
     }
-}
-
-fn chrome_button(id: &'static str, glyph: &'static str, danger: bool) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .w(px(44.))
-        .h_full()
-        .text_size(px(if glyph == ICON_REFRESH { 11. } else { 9. }))
-        .text_color(c(MUTED, 0.8))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .hover(move |s| {
-            if danger {
-                s.bg(c(0xe81123, 1.)).text_color(c(0xffffff, 1.))
-            } else {
-                s.bg(c(0xffffff, 0.07)).text_color(c(TEXT, 1.))
-            }
-        })
-        .child(icon(glyph))
-}
-
-fn pill(id: ElementId, label: &'static str, color: u32, filled: bool) -> gpui::Stateful<gpui::Div> {
-    let base = div()
-        .id(id)
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .h(px(28.))
-        .px(px(14.))
-        .rounded(px(14.))
-        .text_size(px(12.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .cursor_pointer()
-        .child(label);
-    if filled {
-        base.bg(c(color, 0.9))
-            .text_color(c(0x0d0f1a, 1.))
-            .hover(move |s| s.bg(c(color, 1.)).shadow(vec![glow(color, 0.6, 14.)]))
-    } else {
-        base.bg(c(0xffffff, 0.06))
-            .text_color(c(TEXT, 0.85))
-            .hover(move |s| s.bg(c(color, 0.9)).text_color(c(0x0d0f1a, 1.)).shadow(vec![glow(color, 0.5, 14.)]))
-    }
-}
-
-fn icon_button(id: ElementId, glyph: &'static str, tip: &'static str) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .size(px(28.))
-        .rounded(px(14.))
-        .text_size(px(13.))
-        .text_color(c(MUTED, 0.75))
-        .cursor_pointer()
-        .hover(|s| s.bg(c(0xffffff, 0.07)).text_color(c(TEXT, 1.)))
-        .tooltip(move |_, cx| cx.new(|_| Tip(tip)).into())
-        .child(icon(glyph))
-}
-
-struct Tip(&'static str);
-
-impl Render for Tip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .font_family(UI_FONT)
-            .px(px(8.))
-            .py(px(4.))
-            .rounded(px(6.))
-            .bg(c(0x1c1a33, 1.))
-            .border_1()
-            .border_color(c(0xffffff, 0.08))
-            .text_size(px(11.5))
-            .text_color(c(TEXT, 0.9))
-            .child(self.0)
-    }
-}
-
-fn chip_el(label: &'static str, color: u32) -> impl IntoElement {
-    div()
-        .px(px(7.))
-        .py(px(1.))
-        .rounded(px(8.))
-        .bg(c(color, 0.14))
-        .text_size(px(10.5))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(c(color, 0.95))
-        .child(label)
-}
-
-fn note(color: u32, text: String) -> impl IntoElement {
-    div()
-        .flex()
-        .items_start()
-        .gap(px(8.))
-        .text_size(px(13.))
-        .text_color(c(color, 0.9))
-        .child(div().mt(px(6.)).flex_none().size(px(6.)).rounded(px(3.)).bg(c(color, 1.)).shadow(vec![glow(color, 0.9, 8.)]))
-        .child(text)
 }
 
 fn main() {
@@ -862,17 +972,18 @@ fn main() {
     }
 
     Application::new().run(|cx: &mut App| {
+        ui::init(cx);
         let bounds = Bounds::centered(None, size(px(WINDOW_W), px(WINDOW_H)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                // The app draws its own title bar (winvski-ui).
                 titlebar: Some(TitlebarOptions {
                     title: Some("winvski".into()),
                     appears_transparent: true,
                     traffic_light_position: None,
                 }),
-                window_background: WindowBackgroundAppearance::Blurred,
-                is_resizable: false,
+                window_min_size: Some(size(px(720.), px(480.))),
                 ..Default::default()
             },
             |window, cx| cx.new(|cx| Manager::new(window, cx)),
@@ -887,4 +998,35 @@ fn main() {
         .detach();
         cx.activate(true);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(id: &str) -> AppEntry {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "name": id,
+            "latest": { "version": "0.1.0", "url": "x.exe", "sha256": "00" }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn matches_exe_names() {
+        let apps = [entry("port"), entry("portkilla"), entry("rustree")];
+        let id = |p: &str| match_exe(&apps, Path::new(p)).map(|a| a.id.as_str());
+        assert_eq!(id(r"C:\d\portkilla.exe"), Some("portkilla"));
+        assert_eq!(id(r"C:\d\PortKilla-0.2.0.exe"), Some("portkilla"));
+        assert_eq!(id(r"C:\d\rustree (1).exe"), Some("rustree"));
+        assert_eq!(id(r"C:\d\rustreex.exe"), None);
+        assert_eq!(id(r"C:\d\other.exe"), None);
+    }
+
+    #[test]
+    fn ago_reads_naturally() {
+        assert_eq!(ago(Duration::from_secs(5)), "just now");
+        assert_eq!(ago(Duration::from_secs(130)), "2 min ago");
+        assert_eq!(ago(Duration::from_secs(7300)), "2 h ago");
+    }
 }

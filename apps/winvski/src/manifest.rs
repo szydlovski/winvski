@@ -92,8 +92,8 @@ fn signature_location(source: &str) -> String {
 /// checks out.
 pub fn load(source: &str) -> Result<Manifest, String> {
     let bytes = net::fetch(source, None)?;
-    let sig = net::fetch(&signature_location(source), None)
-        .map_err(|e| format!("The manifest has no signature ({e})."))?;
+    let sig =
+        net::fetch(&signature_location(source), None).map_err(|e| format!("The manifest has no signature ({e})."))?;
     verify(&bytes, &sig)?;
     parse(&bytes)
 }
@@ -103,9 +103,8 @@ pub fn verify(manifest: &[u8], signature_file: &[u8]) -> Result<(), String> {
         .and_then(|b| PublicKey::from_slice(&b).ok())
         .expect("keys/manifest.pub must hold a hex ed25519 public key");
     let text = std::str::from_utf8(signature_file).unwrap_or("").trim();
-    let sig = from_hex(text)
-        .and_then(|b| Signature::from_slice(&b).ok())
-        .ok_or("The manifest signature is malformed.")?;
+    let sig =
+        from_hex(text).and_then(|b| Signature::from_slice(&b).ok()).ok_or("The manifest signature is malformed.")?;
     key.verify(manifest, &sig)
         .map_err(|_| "The manifest signature is not valid. Refusing to trust this catalog.".to_string())
 }

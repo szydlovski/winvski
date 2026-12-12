@@ -37,6 +37,11 @@ pub const TEXT_SOFT: u32 = 0xB5B5B5;
 pub const MUTED: u32 = 0x8F8F8F;
 /// Hints and tertiary text; 4.5:1 on [`BG`] at 11px.
 pub const DIM: u32 = 0x6E6E6E;
+/// Placeholder text in large fields: barely there on BG.
+pub const GHOST: u32 = 0x262626;
+/// App tiles (the dark square behind a mark), at rest and selected or hovered.
+pub const TILE: u32 = 0x141414;
+pub const TILE_RAISED: u32 = 0x1C1C1C;
 pub const DANGER: u32 = 0xF2555A;
 pub const WARN: u32 = 0xF5A524;
 pub const OK: u32 = 0x22C55E;
@@ -62,6 +67,8 @@ pub mod glyph {
     pub const CHEVRON_DOWN: &str = "\u{E70D}";
     pub const REFRESH: &str = "\u{E72C}";
     pub const DISMISS: &str = "\u{E894}";
+    pub const BLOCK: &str = "\u{E733}";
+    pub const WARNING: &str = "\u{E7BA}";
 }
 
 pub fn color(hex: u32) -> Hsla {

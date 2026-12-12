@@ -77,8 +77,7 @@ impl Settings {
 }
 
 fn settings_path() -> Option<PathBuf> {
-    let appdata = std::env::var_os("APPDATA")?;
-    Some(PathBuf::from(appdata).join("winvski").join("depsterminator").join(FILE_NAME))
+    winvski_sys::data_dir("depsterminator").map(|dir| dir.join(FILE_NAME))
 }
 
 fn parse(text: &str) -> Settings {

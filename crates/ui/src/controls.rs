@@ -2,9 +2,9 @@
 
 use crate::*;
 use gpui::{
-    Animation, AnimationExt, AnyElement, AnyView, App, AppContext, Context, Div, ElementId, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, div,
-    prelude::FluentBuilder, pulsating_between, px, relative,
+    Animation, AnimationExt, AnyElement, AnyView, App, AppContext, Context, Div, ElementId, FontWeight,
+    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled,
+    Window, div, prelude::FluentBuilder, pulsating_between, px, relative,
 };
 use std::time::Duration;
 
@@ -150,6 +150,8 @@ pub enum Check {
     On,
     /// Some of the rows it stands for are selected.
     Some,
+    /// Can't be selected right now (a protected row): a faint empty box.
+    Inert,
 }
 
 /// A 15px checkbox. Neutral, not red: selecting is not deleting yet.
@@ -157,12 +159,10 @@ pub fn checkbox(state: Check) -> Div {
     let base = div().flex().flex_none().items_center().justify_center().size(px(15.)).rounded(px(4.));
     match state {
         Check::Off => base.border_1().border_color(color(LINE_STRONG)),
-        Check::On => base
-            .bg(color(TEXT))
-            .text_color(color(BG))
-            .font_family(ICONS)
-            .text_size(px(10.))
-            .child(glyph::CHECK),
+        Check::Inert => base.border_1().border_color(color(LINE)),
+        Check::On => {
+            base.bg(color(TEXT)).text_color(color(BG)).font_family(ICONS).text_size(px(10.)).child(glyph::CHECK)
+        }
         Check::Some => base.border_1().border_color(color(TEXT)).child(div().w(px(7.)).h(px(2.)).bg(color(TEXT))),
     }
 }

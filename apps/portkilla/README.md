@@ -6,11 +6,12 @@ A tiny, good-looking Windows app that tells you which process is listening on a 
 
 Run `portkilla.exe` and accept the UAC prompt. Release builds always run as administrator so they can kill services and other users' processes.
 
-- Type a port: results update live, refreshing every 1.5 s.
-- `↑` / `↓` change the port by one, `Esc` clears it, and `Ctrl+V` pastes it (`localhost:3000` becomes `3000`).
-- **kill** arms the button and **sure?** terminates the process. The button disarms itself after 3 s.
-- PIDs 0 and 4 (Windows kernel) and portkilla itself show **system** and can't be killed.
-- Drag the window by its top bar. Minimize and close are custom buttons, because gpui 0.2 doesn't implement window moves on Windows; see `sys::begin_window_drag`.
+- With no port typed, it lists every port with a TCP listener ("In use now"). Click one to fill it in.
+- Type a port: the processes holding it (TCP listeners and bound UDP sockets) update live, refreshing every 1.5 s. `Enter` rescans now.
+- `↑` / `↓` change the port by one, `Esc` clears it, and `Ctrl+V` pastes it (`localhost:3000` becomes `3000`). These are also in the port field's tooltip.
+- **Kill** arms the button and **Click again** terminates the process. It disarms after 4 s or on `Esc`.
+- PIDs 0 and 4 (Windows kernel) and portkilla itself show **System** and can't be killed.
+- `portkilla 3000` opens with the port filled in.
 
 ## Build
 
@@ -18,7 +19,7 @@ Requires the MSVC Rust toolchain and the Windows 10/11 SDK (for `fxc.exe`, which
 
 ```powershell
 cargo build --release   # -> target\release\portkilla.exe (requests admin)
-cargo build             # debug build, runs unelevated, has a "not admin · elevate" link
+cargo build             # debug build, runs unelevated, shows "Not admin" in the title bar (click it to restart elevated)
 ```
 
 `tools/make_icon.py` regenerates `resources/app.ico` (needs Pillow).

@@ -29,6 +29,11 @@ pub fn count(n: u64) -> String {
     out
 }
 
+/// `2_812_345` → `"2.8 M"`; smaller numbers as [`count`].
+pub fn short_count(n: u64) -> String {
+    if n >= 1_000_000 { format!("{:.1} M", n as f64 / 1e6) } else { count(n) }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -38,5 +43,7 @@ mod tests {
         assert_eq!(super::bytes(250 * 1024 * 1024 * 1024), "250 GB");
         assert_eq!(super::count(0), "0");
         assert_eq!(super::count(1_234_567), "1,234,567");
+        assert_eq!(super::short_count(402_118), "402,118");
+        assert_eq!(super::short_count(2_812_345), "2.8 M");
     }
 }

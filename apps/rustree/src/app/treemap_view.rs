@@ -1,17 +1,17 @@
 //! The treemap canvas: layout caching, painting and hit-testing.
 
 use super::Rustree;
-use crate::format;
-use crate::theme::*;
+use crate::colors::file_color;
 use crate::tree::Tree;
-use crate::treemap::{self, Cell, HEADER_H, Rect};
+use crate::treemap::{self, Cell, Rect};
 use gpui::{
     App, Bounds, ContentMask, Context, Font, Hsla, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, TextRun,
-    Window, canvas, div, linear_color_stop, linear_gradient, point, prelude::*, px, quad, size,
+    Window, canvas, div, point, prelude::*, px, quad, size, transparent_black,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use winvski_ui::{self as ui, TEXT, WHITE, alpha, color};
 
 /// Layout of the last painted frame, shared between paint and mouse handlers.
 /// Recomputed only when the folder or the canvas bounds change.
@@ -48,7 +48,6 @@ impl Rustree {
     pub(super) fn treemap(&self, tree: &Arc<Tree>, cx: &mut Context<Self>) -> impl IntoElement {
         let folder = self.current;
         let hover = self.hover;
-        let family = self.ui_font.clone();
 
         let (layout_cache, layout_tree) = (self.cells.clone(), tree.clone());
         let (paint_cache, paint_tree) = (self.cells.clone(), tree.clone());
@@ -57,12 +56,11 @@ impl Rustree {
             .id("treemap")
             .flex_1()
             .h_full()
-            .p(px(8.))
             .child(
                 canvas(
                     move |bounds, _, _| layout_cache.ensure(&layout_tree, folder, bounds),
                     move |_, (), window, cx| {
-                        let font = Font { family: family.clone(), ..window.text_style().font() };
+                        let font = Font { family: ui::font(), ..window.text_style().font() };
                         let painter = Painter { font, window, cx };
                         painter.paint(&paint_tree, &paint_cache.0.borrow().cells, hover);
                     },
@@ -72,6 +70,11 @@ impl Rustree {
             .on_mouse_move(cx.listener(|app, e: &MouseMoveEvent, _, cx| {
                 let hit = app.cells.hit(e.position);
                 app.set_hover(hit, cx);
+            }))
+            .on_hover(cx.listener(|app, &entered: &bool, _, cx| {
+                if !entered {
+                    app.set_hover(None, cx);
+                }
             }))
             .on_mouse_down(
                 MouseButton::Left,
@@ -84,7 +87,6 @@ impl Rustree {
                     }
                 }),
             )
-            .on_mouse_down(MouseButton::Right, cx.listener(|app, _: &MouseDownEvent, _, cx| app.go_up(cx)))
     }
 }
 
@@ -101,69 +103,51 @@ impl Painter<'_> {
             if Some(cell.node) == hover {
                 hovered = Some(cell.rect);
             }
-            if cell.is_dir {
-                self.folder(tree, cell);
-            } else {
-                self.file(tree, cell);
+            self.cell(tree, cell);
+        }
+        // Label the direct children last, so nested cells don't paint over them.
+        for cell in cells.iter().filter(|c| c.depth == 1) {
+            let r = cell.rect;
+            if r.w > 48. && r.h > 22. {
+                let clip = Rect { x: r.x + 6., y: r.y + 2., w: r.w - 12., h: r.h - 4. };
+                let name = tree.node(cell.node).name.to_string();
+                self.text(name, alpha(WHITE, 0.9), 11., (r.x + 8., r.y + 5.), 15., clip);
             }
         }
         if let Some(r) = hovered {
+            // A 1.5px outline 1px outside the cell.
+            let out = 2.5;
+            let r = Rect { x: r.x - out, y: r.y - out, w: r.w + 2. * out, h: r.h + 2. * out };
             self.window.paint_quad(quad(
                 to_bounds(r),
-                px(3.),
-                alpha(WHITE, 0.10),
+                px(4.),
+                transparent_black(),
                 px(1.5),
-                alpha(WHITE, 0.95),
+                color(TEXT),
                 Default::default(),
             ));
         }
     }
 
-    fn folder(&mut self, tree: &Tree, cell: &Cell) {
+    /// A flat cell: the file's type colour, or a faint ground for a folder. Folder grounds stack,
+    /// so nesting shows as slightly lighter areas where files are too small to draw.
+    fn cell(&mut self, tree: &Tree, cell: &Cell) {
         let r = cell.rect;
-        let radius = if r.w > 8. && r.h > 8. { 3. } else { 0. };
-        let border = if r.w > 3. && r.h > 3. { 1. } else { 0. };
-        self.window.paint_quad(quad(
-            to_bounds(r),
-            px(radius),
-            alpha(WHITE, 0.028),
-            px(border),
-            alpha(WHITE, 0.075),
-            Default::default(),
-        ));
-
-        if cell.header {
-            let node = tree.node(cell.node);
-            let title = format!("{}  ·  {}", node.name, format::bytes(node.size));
-            let clip = Rect { x: r.x + 6., y: r.y, w: (r.w - 12.).max(0.), h: HEADER_H };
-            self.text(title, alpha(0xD0D0D0, 0.9), 11., (r.x + 6., r.y + 1.5), HEADER_H - 3., clip);
-        }
-    }
-
-    fn file(&mut self, tree: &Tree, cell: &Cell) {
-        let r = cell.rect;
-        let node = tree.node(cell.node);
-        let hue = file_color(&node.name);
-        let radius = if r.w > 8. && r.h > 8. { 2. } else { 0. };
-        let border = if r.w > 3. && r.h > 3. { 1. } else { 0. };
-        let fill =
-            linear_gradient(160., linear_color_stop(alpha(hue, 0.92), 0.), linear_color_stop(alpha(hue, 0.62), 1.));
-        self.window.paint_quad(quad(
-            to_bounds(r),
-            px(radius),
-            fill,
-            px(border),
-            alpha(BLACK, 0.45),
-            Default::default(),
-        ));
-
-        if r.w > 64. && r.h > 22. {
-            let clip = Rect { x: r.x + 5., y: r.y + 3., w: r.w - 10., h: r.h - 6. };
-            self.text(node.name.to_string(), alpha(WHITE, 0.92), 11., (r.x + 6., r.y + 4.), 14., clip);
-            if r.h > 38. {
-                self.text(format::bytes(node.size), alpha(WHITE, 0.6), 10.5, (r.x + 6., r.y + 18.), 14., clip);
-            }
-        }
+        let fill = if cell.is_dir { alpha(WHITE, 0.03) } else { color(file_color(&tree.node(cell.node).name)) };
+        // Nested files get a hairline of space around them so neighbours of one colour stay apart.
+        let r = if cell.is_dir || cell.depth == 1 || r.w < 3. || r.h < 3. {
+            r
+        } else {
+            Rect { x: r.x + 0.5, y: r.y + 0.5, w: r.w - 1., h: r.h - 1. }
+        };
+        let radius = if r.w > 12. && r.h > 12. {
+            3.
+        } else if r.w > 4. && r.h > 4. {
+            1.
+        } else {
+            0.
+        };
+        self.window.paint_quad(quad(to_bounds(r), px(radius), fill, px(0.), transparent_black(), Default::default()));
     }
 
     fn text(&mut self, text: String, color: Hsla, font_size: f32, (x, y): (f32, f32), line_height: f32, clip: Rect) {

@@ -21,7 +21,7 @@ size.
 
 Reading the raw volume requires **administrator rights**, so the release build asks for elevation (UAC) on launch. If
 the MFT can't be read (no admin, or the drive isn't NTFS, such as a FAT32 USB stick), rustree falls back to a parallel
-folder walk. The stats bar shows which method ran.
+folder walk. The line under the total size says when the slower folder walk ran.
 
 ## Build
 
@@ -50,15 +50,16 @@ exe.
 
 | Action | Does |
 | --- | --- |
-| Click a drive card | Select it |
-| **Scan** / **Rescan** | Index the selected drive (**Cancel** while running) |
+| Click a drive tab | Select it (hover it for its label and free space) |
+| **Scan** / **Rescan**, or F5 | Index the selected drive (**Cancel** or Esc while running) |
+| `rustree.exe <folder>` | Scan just that folder, with the folder walk |
 | Click a folder in the treemap or list | Zoom into it |
-| Right-click the treemap, or ↑ in the breadcrumb | Go up one level |
+| Right-click, or Backspace | Go up one level |
 | Click a breadcrumb segment | Jump to that folder |
 | Hover a list row → folder button | Show that file or folder in Explorer |
 | Ctrl+click in the treemap | Show the file or folder under the cursor in Explorer |
-| **Open in Explorer** (breadcrumb bar) | Open the current folder in Explorer |
-| Hover anything | Full path, size and share of the disk in the status bar |
+| Folder button at the end of the breadcrumb | Open the current folder in Explorer |
+| Hover anything | Full path, size and file count in the bottom bar |
 
 Files are colored by type: video, images, audio, archives and disk images, executables and libraries, code, documents,
 and game or app data.
@@ -70,8 +71,8 @@ src/
   main.rs            window setup
   app/
     mod.rs           state, actions (scan, navigate), top-level layout
-    header.rs        title bar, drive picker, scan button, stats strip
-    browser.rs       breadcrumb, size-sorted list, status bar
+    header.rs        total size and scan summary, drive tabs, scan button, progress
+    browser.rs       breadcrumb, size-sorted list, empty state
     treemap_view.rs  treemap canvas: layout cache, painting, hit-testing
   scan/
     mod.rs           Progress counters; MFT first, walk as fallback
@@ -80,8 +81,7 @@ src/
   tree.rs            the flat, size-sorted tree arena
   treemap.rs         squarified treemap layout
   drives.rs          drive enumeration (Win32)
-  explorer.rs        open / reveal paths in Explorer
-  theme.rs           colors, fonts, icons
+  colors.rs          treemap colours by file type
   format.rs          byte and count formatting
 ```
 

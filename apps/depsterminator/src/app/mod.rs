@@ -1,58 +1,81 @@
 //! Application state, actions and the top-level layout.
+//!
+//! The scan yields one [`Hit`] per dependency folder, and deletion stays per folder. The list
+//! groups them by project for display: one [`Row`] per project, and selecting a row selects its
+//! folders.
 
 mod header;
 mod table;
 
 use crate::delete;
 use crate::drives::{self, Drive};
-use crate::explorer;
 use crate::format;
 use crate::inuse;
 use crate::scan::{self, Hit, Method, Progress, Protection};
 use crate::settings::Settings;
-use crate::theme::{self, BG, TEXT, color};
-use gpui::{Context, FocusHandle, KeyDownEvent, Render, SharedString, Window, div, prelude::*};
+use gpui::{Context, FocusHandle, KeyDownEvent, Render, Window, div, prelude::*};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use winvski_sys::explorer;
+use winvski_ui::{self as ui, Tone};
 
 /// UI refresh rate while a scan or a delete is running.
 const PROGRESS_TICK: Duration = Duration::from_millis(50);
-/// How long the armed Delete button waits for the confirming click.
-const ARM_TIMEOUT: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SortKey {
+    /// Largest first.
     Size,
+    /// Oldest first.
     Age,
-    Project,
-    Kind,
+}
+
+/// The kind bar's filter: one folder name, or everything outside the named segments.
+#[derive(Clone, PartialEq, Eq)]
+pub enum KindFilter {
+    Name(String),
+    Other,
+}
+
+/// One project in the list: the folder holding one or more dependency folders.
+pub struct Row {
+    pub project: String,
+    /// The project folder's own name.
+    pub name: String,
+    /// Indices into `hits` that pass the filters, largest first.
+    pub hits: Vec<usize>,
+    pub size: u64,
+    /// Unix seconds; the same for every folder of a project.
+    pub touched: i64,
 }
 
 pub struct Depsterminator {
-    ui_font: SharedString,
     focus: FocusHandle,
+    elevated: bool,
     drives: Vec<Drive>,
     selected_drive: usize,
+    picker_open: bool,
     scanning: Option<Scanning>,
     result: Option<ScanResult>,
     hits: Vec<Hit>,
-    /// Indices into `hits` that pass the filter, in display order.
-    view: Vec<usize>,
+    /// Folder names (lowercase) by total size, largest first; feeds the kind bar.
+    kinds: Vec<(String, u64)>,
+    /// Projects that pass the filters, in display order.
+    rows: Vec<Row>,
     sort: SortKey,
-    descending: bool,
     filter: String,
-    /// Row (index into `hits`) under the mouse.
+    kind_filter: Option<KindFilter>,
+    /// The highlighted "Untouched for" segment, in days; None is "Any".
+    age_pick: Option<i64>,
+    /// Row (index into `rows`) under the mouse.
     hover: Option<usize>,
-    /// Last row clicked, for shift+click ranges (index into `view`).
+    /// Last row clicked, for shift+click ranges (index into `rows`).
     anchor: Option<usize>,
-    /// The Delete button was clicked once and waits for the confirming click.
-    armed: bool,
-    arm_generation: u64,
+    arm: ui::Arm<()>,
     deleting: Option<Deleting>,
-    /// Transient message (text, is_error).
-    status: Option<(SharedString, bool)>,
-    status_generation: u64,
+    flash: ui::Flash,
     /// Unix seconds, refreshed per render, for the age column.
     now: i64,
     /// Excludes and the recent-days threshold; re-read before every scan.
@@ -70,6 +93,8 @@ struct ScanResult {
     method: Method,
     elapsed: Duration,
     root: String,
+    /// "on C:" or "in my-folder", for the header.
+    place: String,
 }
 
 struct Deleting {
@@ -79,43 +104,77 @@ struct Deleting {
     total_bytes: u64,
 }
 
+/// What a row may do, from its folders' protections.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RowState {
+    Free,
+    /// Every folder is in use by a running program: nothing to select.
+    Locked,
+    /// Touched recently: left out of bulk selection.
+    Recent,
+}
+
 impl Depsterminator {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut drives = drives::list();
         let folders: Vec<Drive> = std::env::args().skip(1).filter_map(|a| drives::folder(&a)).collect();
+        let from_args = !folders.is_empty();
         let selected_drive =
             if folders.is_empty() { drives.iter().position(|d| d.title == "C:").unwrap_or(0) } else { drives.len() };
         drives.extend(folders);
 
         let focus = cx.focus_handle();
         window.focus(&focus);
-        Self {
-            ui_font: theme::ui_font(&window.text_system().all_font_names()).into(),
+        let mut app = Self {
             focus,
+            elevated: winvski_sys::is_elevated(),
             drives,
             selected_drive,
+            picker_open: false,
             scanning: None,
             result: None,
             hits: Vec::new(),
-            view: Vec::new(),
+            kinds: Vec::new(),
+            rows: Vec::new(),
             sort: SortKey::Size,
-            descending: true,
             filter: String::new(),
+            kind_filter: None,
+            age_pick: None,
             hover: None,
             anchor: None,
-            armed: false,
-            arm_generation: 0,
+            arm: ui::Arm::default(),
             deleting: None,
-            status: None,
-            status_generation: 0,
+            flash: ui::Flash::default(),
             now: unix_now(),
             settings: Settings::load(),
             checking_use: false,
+        };
+        // A folder named on the command line is an explicit request: scan it straight away.
+        if from_args {
+            app.start_scan(cx);
         }
+        app
     }
 
     fn busy(&self) -> bool {
         self.scanning.is_some() || self.deleting.is_some()
+    }
+
+    fn arm_field(app: &mut Self) -> &mut ui::Arm<()> {
+        &mut app.arm
+    }
+
+    fn flash_field(app: &mut Self) -> &mut ui::Flash {
+        &mut app.flash
+    }
+
+    fn show(&mut self, text: impl Into<gpui::SharedString>, tone: Tone, cx: &mut Context<Self>) {
+        ui::Flash::show(self, cx, Self::flash_field, text, tone);
+    }
+
+    /// "on C:" for a drive, "in name" for a folder.
+    fn place(drive: &Drive) -> String {
+        if drive.root.len() <= 3 { format!("on {}", drive.title) } else { format!("in {}", drive.title) }
     }
 
     // -- Scanning ----------------------------------------------------------
@@ -128,10 +187,11 @@ impl Depsterminator {
         self.cancel_scan(cx);
         self.result = None;
         self.hits.clear();
-        self.view.clear();
+        self.kind_filter = None;
+        self.age_pick = None;
+        self.refresh_view();
         self.hover = None;
-        self.anchor = None;
-        self.armed = false;
+        self.arm.disarm();
         self.settings = Settings::load();
 
         let progress = Arc::new(Progress::default());
@@ -145,7 +205,7 @@ impl Depsterminator {
         });
         cx.spawn(async move |this, cx| {
             let (hits, method) = scan.await;
-            this.update(cx, |app, cx| app.finish_scan(&progress, hits, method, drive.root, cx)).ok();
+            this.update(cx, |app, cx| app.finish_scan(&progress, hits, method, &drive, cx)).ok();
         })
         .detach();
         self.tick_while(cx, |app| app.scanning.is_some());
@@ -156,7 +216,7 @@ impl Depsterminator {
         progress: &Arc<Progress>,
         hits: Vec<Hit>,
         method: Method,
-        root: String,
+        drive: &Drive,
         cx: &mut Context<Self>,
     ) {
         // Ignore results of a scan that was cancelled or superseded.
@@ -164,7 +224,12 @@ impl Depsterminator {
             return;
         }
         let Some(scanning) = self.scanning.take() else { return };
-        self.result = Some(ScanResult { method, elapsed: scanning.started.elapsed(), root });
+        self.result = Some(ScanResult {
+            method,
+            elapsed: scanning.started.elapsed(),
+            root: drive.root.clone(),
+            place: Self::place(drive),
+        });
         self.hits = hits;
         let recent = unix_now() - self.settings.recent_days * 86_400;
         for h in &mut self.hits {
@@ -212,11 +277,26 @@ impl Depsterminator {
         }
     }
 
-    fn select_drive(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if !self.busy() {
-            self.selected_drive = ix;
+    fn toggle_picker(&mut self, cx: &mut Context<Self>) {
+        self.picker_open = !self.picker_open && !self.busy();
+        cx.notify();
+    }
+
+    fn close_picker(&mut self, cx: &mut Context<Self>) {
+        if self.picker_open {
+            self.picker_open = false;
             cx.notify();
         }
+    }
+
+    /// Pick a drive or folder from the menu and scan it.
+    fn select_drive(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.picker_open = false;
+        if !self.busy() && ix < self.drives.len() {
+            self.selected_drive = ix;
+            self.start_scan(cx);
+        }
+        cx.notify();
     }
 
     /// Repaint every tick while `running` holds.
@@ -236,42 +316,97 @@ impl Depsterminator {
         .detach();
     }
 
-    // -- Sorting, filtering, selection -------------------------------------
+    // -- Grouping, sorting, filtering --------------------------------------
 
+    /// Rebuild the kind totals and the project rows from `hits` and the filters.
     fn refresh_view(&mut self) {
+        let mut totals: HashMap<String, u64> = HashMap::new();
+        for h in &self.hits {
+            *totals.entry(kind_key(h)).or_default() += h.size;
+        }
+        let mut kinds: Vec<(String, u64)> = totals.into_iter().collect();
+        kinds.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        self.kinds = kinds;
+        // A filter whose kind is gone (all deleted, or no longer named in the bar) is dropped.
+        if let Some(f) = &self.kind_filter
+            && !self.segments().iter().any(|(_, _, sf)| sf == f)
+        {
+            self.kind_filter = None;
+        }
+
         let needle = self.filter.to_lowercase();
-        let hits = &self.hits;
-        let mut view: Vec<usize> = (0..hits.len())
-            .filter(|&i| {
-                needle.is_empty() || {
-                    let h = &hits[i];
-                    h.path().to_lowercase().contains(&needle) || h.kind.to_lowercase().contains(&needle)
-                }
-            })
-            .collect();
-        view.sort_by(|&a, &b| {
-            let (a, b) = (&hits[a], &hits[b]);
-            let ord = match self.sort {
-                SortKey::Size => a.size.cmp(&b.size),
-                // "Descending" age means oldest first.
-                SortKey::Age => b.touched.cmp(&a.touched),
-                SortKey::Project => b.project.to_lowercase().cmp(&a.project.to_lowercase()),
-                SortKey::Kind => b.kind.cmp(a.kind),
+        let named = self.named_kinds();
+        let mut index: HashMap<&str, usize> = HashMap::new();
+        let mut rows: Vec<Row> = Vec::new();
+        for (i, h) in self.hits.iter().enumerate() {
+            let kind_ok = match &self.kind_filter {
+                None => true,
+                Some(KindFilter::Name(name)) => kind_key(h) == *name,
+                Some(KindFilter::Other) => !named.contains(&kind_key(h)),
             };
-            let ord = ord.then_with(|| a.size.cmp(&b.size));
-            if self.descending { ord.reverse() } else { ord }
+            let text_ok = needle.is_empty()
+                || h.path().to_lowercase().contains(&needle)
+                || h.kind.to_lowercase().contains(&needle);
+            if !kind_ok || !text_ok {
+                continue;
+            }
+            let at = *index.entry(h.project.as_str()).or_insert_with(|| {
+                rows.push(Row {
+                    project: h.project.clone(),
+                    name: project_name(&h.project),
+                    hits: Vec::new(),
+                    size: 0,
+                    touched: h.touched,
+                });
+                rows.len() - 1
+            });
+            let row = &mut rows[at];
+            row.hits.push(i);
+            row.size += h.size;
+            row.touched = row.touched.max(h.touched);
+        }
+        let hits = &self.hits;
+        for row in &mut rows {
+            row.hits.sort_by(|&a, &b| hits[b].size.cmp(&hits[a].size));
+        }
+        rows.sort_by(|a, b| match self.sort {
+            SortKey::Size => b.size.cmp(&a.size),
+            SortKey::Age => a.touched.cmp(&b.touched).then_with(|| b.size.cmp(&a.size)),
         });
-        self.view = view;
+        self.rows = rows;
         self.anchor = None;
+        self.hover = None;
     }
 
-    fn set_sort(&mut self, key: SortKey, cx: &mut Context<Self>) {
-        if self.sort == key {
-            self.descending = !self.descending;
-        } else {
-            self.sort = key;
-            self.descending = true;
+    /// The kind bar: `(label, bytes, filter)`. Every kind when there are at most three, otherwise
+    /// the two largest plus "Other".
+    pub fn segments(&self) -> Vec<(String, u64, KindFilter)> {
+        if self.kinds.len() <= 3 {
+            return self.kinds.iter().map(|(k, b)| (k.clone(), *b, KindFilter::Name(k.clone()))).collect();
         }
+        let mut out: Vec<_> =
+            self.kinds[..2].iter().map(|(k, b)| (k.clone(), *b, KindFilter::Name(k.clone()))).collect();
+        out.push(("Other".into(), self.kinds[2..].iter().map(|(_, b)| b).sum(), KindFilter::Other));
+        out
+    }
+
+    /// Kinds shown by name in the bar (everything else is "Other").
+    fn named_kinds(&self) -> Vec<String> {
+        let n = if self.kinds.len() <= 3 { self.kinds.len() } else { 2 };
+        self.kinds[..n].iter().map(|(k, _)| k.clone()).collect()
+    }
+
+    fn toggle_kind(&mut self, filter: KindFilter, cx: &mut Context<Self>) {
+        self.kind_filter = if self.kind_filter.as_ref() == Some(&filter) { None } else { Some(filter) };
+        self.refresh_view();
+        cx.notify();
+    }
+
+    fn toggle_sort(&mut self, cx: &mut Context<Self>) {
+        self.sort = match self.sort {
+            SortKey::Size => SortKey::Age,
+            SortKey::Age => SortKey::Size,
+        };
         self.refresh_view();
         cx.notify();
     }
@@ -284,85 +419,137 @@ impl Depsterminator {
         }
     }
 
-    /// Click on row `pos` (index into `view`); shift extends from the last click.
+    // -- Selection -----------------------------------------------------------
+
+    pub fn row_state(&self, row: &Row) -> RowState {
+        let hits = row.hits.iter().map(|&i| &self.hits[i]);
+        if hits.clone().all(|h| matches!(h.protection, Some(Protection::InUse(_)))) {
+            RowState::Locked
+        } else if hits.clone().any(|h| h.protection == Some(Protection::Recent)) {
+            RowState::Recent
+        } else {
+            RowState::Free
+        }
+    }
+
+    /// Folders of `row` a click may select: everything not in use.
+    fn clickable<'a>(&'a self, row: &'a Row) -> impl Iterator<Item = usize> + 'a {
+        row.hits.iter().copied().filter(|&i| !matches!(self.hits[i].protection, Some(Protection::InUse(_))))
+    }
+
+    pub fn row_check(&self, row: &Row) -> ui::Check {
+        let (n, sel) = self.clickable(row).fold((0, 0), |(n, s), i| (n + 1, s + self.hits[i].selected as usize));
+        match sel {
+            0 => ui::Check::Off,
+            s if s == n => ui::Check::On,
+            _ => ui::Check::Some,
+        }
+    }
+
+    /// A selection change by hand: disarm and forget the age pick.
+    fn selection_changed(&mut self, cx: &mut Context<Self>) {
+        self.arm.disarm();
+        self.age_pick = None;
+        cx.notify();
+    }
+
+    /// Click on row `pos`; shift extends from the last click.
     fn click_row(&mut self, pos: usize, shift: bool, cx: &mut Context<Self>) {
         if self.deleting.is_some() {
             return;
         }
-        let Some(&ix) = self.view.get(pos) else { return };
-        if let Some(Protection::InUse(who)) = &self.hits[ix].protection {
-            let text = format!("In use by {who}. Close it and rescan to delete this folder.");
-            self.flash(text, true, cx);
+        let Some(row) = self.rows.get(pos) else { return };
+        if self.row_state(row) == RowState::Locked {
+            let who = self.in_use_by(row).unwrap_or_default();
+            self.show(format!("In use by {who}. Close it and rescan to delete this project."), Tone::Warn, cx);
             return;
         }
         match self.anchor.filter(|_| shift) {
             Some(anchor) => {
-                // Ranges are bulk selection: protected rows are left out.
-                let value = self.hits[self.view[anchor]].selected;
+                // Ranges are bulk selection: protected folders are left out.
+                let value = self.rows.get(anchor).is_some_and(|r| self.row_check(r) != ui::Check::Off);
                 let (lo, hi) = (anchor.min(pos), anchor.max(pos));
-                for &i in &self.view[lo..=hi] {
-                    if self.hits[i].protection.is_none() || !value {
-                        self.hits[i].selected = value;
+                let ids: Vec<usize> = self.rows[lo..=hi].iter().flat_map(|r| r.hits.iter().copied()).collect();
+                for i in ids {
+                    let h = &mut self.hits[i];
+                    if !value {
+                        h.selected = false;
+                    } else if h.protection.is_none() {
+                        h.selected = true;
                     }
                 }
             }
             None => {
-                self.hits[ix].selected = !self.hits[ix].selected;
+                let value = self.row_check(row) != ui::Check::On;
+                let ids: Vec<usize> = self.clickable(row).collect();
+                for i in ids {
+                    self.hits[i].selected = value;
+                }
                 self.anchor = Some(pos);
             }
         }
-        self.disarm();
-        cx.notify();
+        self.selection_changed(cx);
     }
 
-    /// Every visible row that bulk selection may pick is selected.
-    fn all_visible_selected(&self) -> bool {
-        let mut bulk = self.view.iter().map(|&i| &self.hits[i]).filter(|h| h.protection.is_none()).peekable();
-        bulk.peek().is_some() && bulk.all(|h| h.selected)
+    fn in_use_by(&self, row: &Row) -> Option<String> {
+        row.hits.iter().find_map(|&i| match &self.hits[i].protection {
+            Some(Protection::InUse(who)) => Some(who.split(" (").next().unwrap_or(who).to_string()),
+            _ => None,
+        })
     }
 
-    /// Select every visible unprotected row, or clear the visible selection.
+    fn visible_bulk(&self) -> impl Iterator<Item = usize> + '_ {
+        self.rows.iter().flat_map(|r| r.hits.iter().copied()).filter(|&i| self.hits[i].protection.is_none())
+    }
+
+    /// Select every visible unprotected folder, or clear the visible selection.
     fn toggle_all(&mut self, cx: &mut Context<Self>) {
         if self.deleting.is_some() {
             return;
         }
-        let value = !self.all_visible_selected();
-        for &i in &self.view {
+        let all = {
+            let mut bulk = self.visible_bulk().peekable();
+            bulk.peek().is_some() && bulk.all(|i| self.hits[i].selected)
+        };
+        let ids: Vec<usize> = self.rows.iter().flat_map(|r| r.hits.iter().copied()).collect();
+        for i in ids {
             let h = &mut self.hits[i];
-            h.selected = value && h.protection.is_none();
+            h.selected = !all && h.protection.is_none();
         }
-        self.disarm();
-        cx.notify();
+        self.selection_changed(cx);
     }
 
-    /// Select exactly the visible rows whose project is older than `days`.
-    fn select_older_than(&mut self, days: i64, cx: &mut Context<Self>) {
+    /// "Untouched for": select exactly the visible unprotected projects older than `days`; `None`
+    /// ("Any") clears the selection.
+    fn pick_age(&mut self, days: Option<i64>, cx: &mut Context<Self>) {
         if self.deleting.is_some() {
             return;
         }
-        let cutoff = unix_now() - days * 86_400;
-        for h in &mut self.hits {
-            h.selected = false;
+        self.hits.iter_mut().for_each(|h| h.selected = false);
+        if let Some(days) = days {
+            let cutoff = unix_now() - days * 86_400;
+            let ids: Vec<usize> = self.visible_bulk().collect();
+            for i in ids {
+                let h = &mut self.hits[i];
+                h.selected = h.touched > 0 && h.touched < cutoff;
+            }
         }
-        for &i in &self.view {
-            let h = &mut self.hits[i];
-            h.selected = h.protection.is_none() && h.touched > 0 && h.touched < cutoff;
+        self.arm.disarm();
+        self.age_pick = days;
+        if days.is_some() && !self.hits.iter().any(|h| h.selected) {
+            self.show("No unprotected projects are that old", Tone::Muted, cx);
         }
-        self.disarm();
-        let n = self.view.iter().filter(|&&i| self.hits[i].selected).count();
-        self.flash(format!("Selected {n} folders in projects untouched for {days}+ days"), false, cx);
+        cx.notify();
     }
 
-    fn clear_selection(&mut self, cx: &mut Context<Self>) {
-        if self.deleting.is_none() {
-            self.hits.iter_mut().for_each(|h| h.selected = false);
-            self.disarm();
-            cx.notify();
-        }
-    }
-
-    fn selection(&self) -> (usize, u64) {
-        self.hits.iter().filter(|h| h.selected).fold((0, 0), |(n, b), h| (n + 1, b + h.size))
+    /// (folders, bytes, projects) selected.
+    pub fn selection(&self) -> (usize, u64, usize) {
+        let mut projects = HashSet::new();
+        let (n, bytes) = self.hits.iter().filter(|h| h.selected).fold((0, 0), |(n, b), h| {
+            projects.insert(h.project.as_str());
+            (n + 1, b + h.size)
+        });
+        (n, bytes, projects.len())
     }
 
     // -- Deleting (arm, then confirm) --------------------------------------
@@ -371,31 +558,9 @@ impl Depsterminator {
         if self.busy() || self.selection().0 == 0 {
             return;
         }
-        if !self.armed {
-            // First click arms; it disarms itself after a moment.
-            self.armed = true;
-            self.arm_generation += 1;
-            let generation = self.arm_generation;
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(ARM_TIMEOUT).await;
-                this.update(cx, |app, cx| {
-                    if app.armed && app.arm_generation == generation {
-                        app.armed = false;
-                        cx.notify();
-                    }
-                })
-                .ok();
-            })
-            .detach();
-            cx.notify();
-            return;
+        if ui::Arm::click(self, cx, Self::arm_field, ()) {
+            self.start_delete(cx);
         }
-        self.armed = false;
-        self.start_delete(cx);
-    }
-
-    fn disarm(&mut self) {
-        self.armed = false;
     }
 
     fn start_delete(&mut self, cx: &mut Context<Self>) {
@@ -413,7 +578,7 @@ impl Depsterminator {
         let total_bytes = self.selection().1;
         let progress = Arc::new(delete::Progress::default());
         self.deleting = Some(Deleting { progress: progress.clone(), batch: batch.clone(), total_bytes });
-        self.status = None;
+        self.flash.clear();
 
         let work = cx.background_spawn({
             let progress = progress.clone();
@@ -457,7 +622,7 @@ impl Depsterminator {
 
         let mut gone = 0;
         let mut failed = 0;
-        let mut removed = std::collections::HashSet::new();
+        let mut removed = HashSet::new();
         for (id, result) in results {
             let Some(hit) = self.hits.iter_mut().find(|h| h.id == id) else { continue };
             match result {
@@ -473,74 +638,66 @@ impl Depsterminator {
             }
         }
         self.hits.retain(|h| !removed.contains(&h.id));
+        self.age_pick = None;
         self.refresh_view();
-        self.hover = None;
 
         let freed = format::bytes(freed);
-        let (text, is_error) = match (failed, cancelled) {
-            (0, false) => (format!("Deleted {gone} folders, freed {freed}"), false),
-            (_, true) => (format!("Stopped. Deleted {gone} folders, freed {freed}"), true),
+        let folders = |n: usize| if n == 1 { "1 folder".to_string() } else { format!("{n} folders") };
+        let (text, tone) = match (failed, cancelled) {
+            (0, false) => (format!("Deleted {} · {freed} freed", folders(gone)), Tone::Ok),
+            (_, true) => (format!("Stopped. Deleted {} · {freed} freed", folders(gone)), Tone::Warn),
             (n, _) => (
-                format!("Deleted {gone}, freed {freed}. {n} left alone or stopped early: hover the ⚠ rows for why"),
-                true,
+                format!(
+                    "Deleted {} · {freed} freed. {n} left alone or stopped early: hover the ⚠ rows for why",
+                    folders(gone)
+                ),
+                Tone::Warn,
             ),
         };
-        self.flash(text, is_error, cx);
+        self.show(text, tone, cx);
     }
 
     // -- Misc ---------------------------------------------------------------
 
-    fn flash(&mut self, text: impl Into<SharedString>, is_error: bool, cx: &mut Context<Self>) {
-        self.status = Some((text.into(), is_error));
-        self.status_generation += 1;
-        let generation = self.status_generation;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(if is_error { 12 } else { 5 })).await;
-            this.update(cx, |app, cx| {
-                if app.status_generation == generation {
-                    app.status = None;
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// Add the project of row `ix` to the excludes and drop its rows.
-    fn exclude_project(&mut self, ix: usize, cx: &mut Context<Self>) {
+    /// Add the project of row `pos` to the excludes and drop its folders.
+    fn exclude_project(&mut self, pos: usize, cx: &mut Context<Self>) {
         if self.deleting.is_some() {
             return;
         }
-        let Some(project) = self.hits.get(ix).map(|h| h.project.clone()) else { return };
+        let Some(project) = self.rows.get(pos).map(|r| r.project.clone()) else { return };
         match self.settings.add_exclude(&project) {
             Ok(()) => {
                 let settings = &self.settings;
                 self.hits.retain(|h| !settings.is_excluded(&h.path()));
-                self.hover = None;
+                self.arm.disarm();
                 self.refresh_view();
-                self.flash(format!("Excluded {project}. Remove it from the settings file to undo."), false, cx);
+                self.show(format!("Excluded {project}. Remove it from the settings file to undo."), Tone::Ok, cx);
             }
-            Err(e) => self.flash(format!("Could not save the exclude: {e}"), true, cx),
+            Err(e) => self.show(format!("Could not save the exclude: {e}"), Tone::Danger, cx),
         }
     }
 
     /// Open the settings file in Notepad; changes apply on the next scan.
     fn edit_settings(&mut self, cx: &mut Context<Self>) {
-        let file = Settings::load().file;
-        match file {
+        match Settings::load().file {
             Some(file) => {
                 explorer::edit(&file.to_string_lossy());
-                self.flash("Editing settings in Notepad. Changes apply on the next scan.", false, cx);
+                self.show("Editing settings in Notepad. Changes apply on the next scan.", Tone::Muted, cx);
             }
-            None => self.flash("No settings file: APPDATA is not set.", true, cx),
+            None => self.show("No settings file: APPDATA is not set.", Tone::Danger, cx),
         }
     }
 
-    fn reveal(&self, ix: usize) {
-        if let Some(hit) = self.hits.get(ix) {
-            explorer::reveal(&hit.path());
+    fn reveal(&self, pos: usize) {
+        if let Some(row) = self.rows.get(pos) {
+            explorer::open(&row.project);
+        }
+    }
+
+    fn restart_as_admin(&mut self, cx: &mut Context<Self>) {
+        match winvski_sys::relaunch_as_admin() {
+            Ok(()) => cx.quit(),
+            Err(e) => self.show(e, Tone::Danger, cx),
         }
     }
 
@@ -566,11 +723,17 @@ impl Depsterminator {
                 self.set_filter(next, cx);
             }
             "escape" => {
-                if self.armed {
-                    self.armed = false;
+                if self.arm.any() {
+                    self.arm.disarm();
                     cx.notify();
-                } else {
+                } else if self.picker_open {
+                    self.close_picker(cx);
+                } else if !self.filter.is_empty() {
                     self.set_filter(String::new(), cx);
+                } else if self.kind_filter.is_some() {
+                    self.kind_filter = None;
+                    self.refresh_view();
+                    cx.notify();
                 }
             }
             "a" if ctrl => self.toggle_all(cx),
@@ -594,13 +757,15 @@ impl Depsterminator {
 }
 
 impl Render for Depsterminator {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.now = unix_now();
-        let body = if self.result.is_some() && !self.hits.is_empty() {
-            self.table(cx).into_any_element()
-        } else {
-            self.empty_state().into_any_element()
-        };
+        let listed = self.result.is_some() && !self.hits.is_empty();
+        let body = if listed { self.list(cx).into_any_element() } else { self.empty(cx).into_any_element() };
+        let extra = (!self.elevated).then(|| {
+            ui::not_admin(false)
+                .on_click(cx.listener(|app, _: &gpui::ClickEvent, _, cx| app.restart_as_admin(cx)))
+                .into_any_element()
+        });
 
         div()
             .id("root")
@@ -610,19 +775,25 @@ impl Render for Depsterminator {
             .size_full()
             .flex()
             .flex_col()
-            .bg(color(BG))
-            .font_family(self.ui_font.clone())
-            .text_color(color(TEXT))
-            .child(self.title_bar())
-            .child(self.toolbar(cx))
-            .child(self.stats())
-            .when(self.result.is_some() && !self.hits.is_empty(), |d| d.child(self.controls(cx)))
+            .bg(ui::color(ui::BG))
+            .font_family(ui::font())
+            .text_color(ui::color(ui::TEXT))
+            .child(ui::title_bar(ui::Tool::Depsterminator, env!("CARGO_PKG_VERSION"), true, extra))
+            .child(self.header(window, cx))
+            .when(listed, |d| d.child(self.controls(window, cx)))
             .child(body)
-            .when(self.result.is_some() && !self.hits.is_empty() || self.deleting.is_some(), |d| {
-                d.child(self.action_bar(cx))
-            })
-            .child(self.status_bar())
+            .child(self.bottom(cx))
     }
+}
+
+/// The kind a folder counts under in the bar and the row: its name, lowercased.
+fn kind_key(h: &Hit) -> String {
+    h.folder.to_lowercase()
+}
+
+/// `C:\dev\app` → `app`.
+fn project_name(project: &str) -> String {
+    project.trim_end_matches('\\').rsplit('\\').next().filter(|s| !s.is_empty()).unwrap_or(project).to_string()
 }
 
 pub fn unix_now() -> i64 {

@@ -64,3 +64,8 @@ pub fn scan(root: &str, progress: &Progress) -> (Tree, Method) {
         }
     }
 }
+
+/// Scan a single folder (not a whole volume) with the folder walk.
+pub fn scan_folder(root: &str, progress: &Progress) -> (Tree, Method) {
+    (walk::scan(root, progress), Method::Walk)
+}

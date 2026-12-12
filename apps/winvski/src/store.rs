@@ -44,10 +44,7 @@ fn installs_path() -> PathBuf {
 
 impl Installs {
     pub fn load() -> Installs {
-        std::fs::read(installs_path())
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        std::fs::read(installs_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }
 
     fn save(&self) -> Result<(), String> {
@@ -221,7 +218,8 @@ pub fn install(app: &AppEntry, source: &str, progress: Option<&Arc<Progress>>) -
     let target = sys::install_dir().join(app.exe_name());
     place_exe(&target, &bytes)?;
     let shortcut = sys::create_shortcut(&app.name, &target, &app.tagline).ok();
-    let install = Install { id: app.id.clone(), path: target, version: app.latest.version.clone(), managed: true, shortcut };
+    let install =
+        Install { id: app.id.clone(), path: target, version: app.latest.version.clone(), managed: true, shortcut };
     record(install.clone())?;
     Ok(install)
 }
@@ -321,9 +319,17 @@ pub fn self_update(app: &AppEntry, source: &str, progress: Option<&Arc<Progress>
 #[derive(Clone, Debug)]
 pub enum State {
     NotInstalled,
-    Installed { install: Install, version: String, update: bool, missing: bool },
+    Installed {
+        install: Install,
+        version: String,
+        update: bool,
+        missing: bool,
+    },
     /// The manager itself.
-    Running { version: String, update: bool },
+    Running {
+        version: String,
+        update: bool,
+    },
 }
 
 pub fn state_of(app: &AppEntry, installs: &Installs) -> State {
@@ -340,11 +346,17 @@ pub fn state_of(app: &AppEntry, installs: &Installs) -> State {
         Some(install) => {
             let missing = !install.path.exists();
             // A version resource beats the record: the user may have replaced the file.
-            let version = (!missing).then(|| sys::exe_version(&install.path)).flatten().unwrap_or_else(|| install.version.clone());
+            let version = (!missing)
+                .then(|| sys::exe_version(&install.path))
+                .flatten()
+                .unwrap_or_else(|| install.version.clone());
             let mut update = !missing && (version == "unknown" || manifest::is_newer(&app.latest.version, &version));
             // Hashing only when an update looks due keeps refresh cheap: a copy that already is
             // the latest release byte for byte is current, whatever its version resource says.
-            if update && std::fs::read(&install.path).is_ok_and(|b| sha256_hex(&b).eq_ignore_ascii_case(app.latest.sha256.trim())) {
+            if update
+                && std::fs::read(&install.path)
+                    .is_ok_and(|b| sha256_hex(&b).eq_ignore_ascii_case(app.latest.sha256.trim()))
+            {
                 update = false;
             }
             State::Installed { install: install.clone(), version, update, missing }

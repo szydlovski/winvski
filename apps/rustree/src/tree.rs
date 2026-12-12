@@ -99,7 +99,11 @@ impl Tree {
 
     pub fn full_path(&self, ix: u32) -> String {
         let parts: Vec<&str> = self.ancestry(ix).iter().map(|&a| &*self.node(a).name).collect();
-        // The root name already ends with a separator ("C:\").
-        format!("{}{}", parts[0], parts[1..].join("\\"))
+        // A drive root's name already ends with a separator ("C:\"); a scanned folder's doesn't.
+        if parts[0].ends_with('\\') || parts.len() == 1 {
+            format!("{}{}", parts[0], parts[1..].join("\\"))
+        } else {
+            parts.join("\\")
+        }
     }
 }

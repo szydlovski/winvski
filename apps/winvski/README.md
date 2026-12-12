@@ -9,22 +9,26 @@ admin rights, and tools that need admin ask for elevation themselves when you st
 
 ## Using it
 
-Each row is one tool from the catalog: its latest version, and whether it is installed, tracked or has an update.
-A shield next to the name means the tool asks for admin rights when it starts.
+The window has two columns. On the left, **Installed** shows a tile per tool you have (the manager included), with
+its version, the version an update would bring (in amber), or the progress of whatever it is doing. **More tools**
+lists the catalog tools you don't have yet, each with an **Install** button. On the right are the details of the
+selected tool: its main action, its version status, whether it asks for admin rights when it starts, and a few quiet
+actions at the bottom. The bottom bar says when the catalog was last checked, and shows messages and errors.
 
 | Action | Does |
 | --- | --- |
 | **Install** | Downloads the latest release, checks its sha256, puts it in `%LOCALAPPDATA%\Programs\winvski\<id>.exe`, adds a Start menu shortcut and records it |
-| **Update** | Replaces the installed or tracked copy with the latest release, even while it is running |
-| **Open** | Starts the tool (admin tools show their UAC prompt) |
-| Track (file icon) | **Adopt** a copy you downloaded yourself: it stays where it is and the manager keeps it up to date |
-| Download (arrow icon) | **Save as…**: downloads and verifies the exe to a place you choose, and tracks nothing |
-| Folder icon | Shows the exe in Explorer |
-| Bin icon | **Uninstall** (deletes a managed install and its shortcut) or **Stop tracking** (an adopted copy is never deleted). Click twice to confirm |
-| ↻ (title bar) | Fetches the catalog again. It is also checked every time the manager starts. No background service |
+| **Update** / **Update all** | Replaces the installed or tracked copy with the latest release, even while it is running |
+| **Open** (also double-click or Enter) | Starts the tool (admin tools show their UAC prompt) |
+| **Add an exe…** | **Adopt** a copy you downloaded yourself: it stays where it is and the manager keeps it up to date. Which tool it is comes from the file name (`portkilla.exe`, `portkilla-0.2.0.exe`), or else the tool selected under More tools |
+| **Locate…** | Points a tracked copy that has moved at its new place |
+| **Save a copy…** | Downloads and verifies the exe to a place you choose, and tracks nothing |
+| **Show in Explorer** | Shows the exe in Explorer |
+| **Uninstall** / **Stop tracking** | Deletes a managed install and its shortcut, or forgets an adopted copy (which is never deleted). Click twice to confirm; Esc or 4 seconds disarms it |
+| F5 (or the ↻ next to Installed) | Fetches the catalog again. It is also checked every time the manager starts. No background service |
 
-The manager has a row of its own. **Update** there replaces the running manager, then **Restart** switches to the
-new version.
+The arrow keys move the selection. The manager has a tile of its own. **Update** there replaces the running manager,
+then **Restart** switches to the new version.
 
 ### From the command line
 
@@ -50,7 +54,7 @@ local copy before anything is published, pass a URL or a file path:
 winvski --manifest C:\work\site\manifest.json
 ```
 
-or set `WINVSKI_MANIFEST`. The footer shows the catalog in use when it isn't the default. Download URLs in a manifest
+or set `WINVSKI_MANIFEST`. The bottom bar shows the catalog in use when it isn't the default. Download URLs in a manifest
 can be relative to the manifest's own location.
 
 `WINVSKI_ROOT=<dir>` moves everything the manager writes (installs, `installs.json` and the Start menu shortcuts) under

@@ -1,18 +1,22 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod colors;
 mod drives;
-mod explorer;
 mod format;
 mod scan;
-mod theme;
 mod tree;
 mod treemap;
 
 use gpui::{App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
+use winvski_ui as ui;
 
 fn main() {
-    Application::new().run(|cx: &mut App| {
+    // `rustree <folder>` scans that folder (with the folder walk) right away.
+    let folder = std::env::args().nth(1).filter(|a| std::path::Path::new(a).is_dir());
+
+    Application::new().run(move |cx: &mut App| {
+        ui::init(cx);
         let bounds = Bounds::centered(None, size(px(1360.), px(860.)), cx);
         cx.open_window(
             WindowOptions {
@@ -26,7 +30,7 @@ fn main() {
                 window_min_size: Some(size(px(900.), px(560.))),
                 ..Default::default()
             },
-            |window, cx| cx.new(|cx| app::Rustree::new(window, cx)),
+            |window, cx| cx.new(|cx| app::Rustree::new(folder, window, cx)),
         )
         .expect("failed to open window");
 

@@ -21,11 +21,12 @@ pub struct Cell {
     pub rect: Rect,
     pub node: u32,
     pub is_dir: bool,
-    /// Directory big enough to be drawn as a frame with a title row.
-    pub header: bool,
+    /// 1 for the direct children of the folder on screen, 2 for theirs, and so on.
+    pub depth: u16,
 }
 
-pub const HEADER_H: f32 = 17.0;
+/// Space between the direct children of the folder on screen.
+const TOP_GAP: f32 = 4.0;
 /// Nodes smaller than this many px² are not drawn.
 const MIN_AREA: f64 = 6.0;
 /// Hard cap so a pathological tree cannot stall a frame.
@@ -35,11 +36,14 @@ const MAX_CELLS: usize = 120_000;
 /// Cells come out parents-first, so the last cell containing a point is the deepest.
 pub fn layout(tree: &Tree, root: u32, bounds: Rect) -> Vec<Cell> {
     let mut cells = Vec::with_capacity(4096);
-    lay_out_children(tree, root, bounds, &mut cells);
+    // Outset by half a gap so the gaps between top-level cells don't also eat the outer edge.
+    let half = TOP_GAP / 2.0;
+    let bounds = Rect { x: bounds.x - half, y: bounds.y - half, w: bounds.w + TOP_GAP, h: bounds.h + TOP_GAP };
+    lay_out_children(tree, root, bounds, 1, &mut cells);
     cells
 }
 
-fn lay_out_children(tree: &Tree, ix: u32, rect: Rect, cells: &mut Vec<Cell>) {
+fn lay_out_children(tree: &Tree, ix: u32, rect: Rect, depth: u16, cells: &mut Vec<Cell>) {
     let node = tree.node(ix);
     if node.size == 0 || rect.w < 1.0 || rect.h < 1.0 || cells.len() > MAX_CELLS {
         return;
@@ -52,17 +56,20 @@ fn lay_out_children(tree: &Tree, ix: u32, rect: Rect, cells: &mut Vec<Cell>) {
     for (i, r) in squarify(&areas, rect).into_iter().enumerate() {
         let child_ix = node.first_child + i as u32;
         let child = tree.node(child_ix);
-        let header = child.is_dir && r.w > 40.0 && r.h > HEADER_H + 14.0;
-        cells.push(Cell { rect: r, node: child_ix, is_dir: child.is_dir, header });
+        let r = if depth == 1 { inset(r, TOP_GAP / 2.0) } else { r };
+        if r.w < 1.0 || r.h < 1.0 {
+            continue;
+        }
+        cells.push(Cell { rect: r, node: child_ix, is_dir: child.is_dir, depth });
         if child.is_dir && child.child_count > 0 && r.w > 4.0 && r.h > 4.0 {
-            let inner = if header {
-                Rect { x: r.x + 2.0, y: r.y + HEADER_H, w: r.w - 4.0, h: r.h - HEADER_H - 2.0 }
-            } else {
-                Rect { x: r.x + 1.0, y: r.y + 1.0, w: r.w - 2.0, h: r.h - 2.0 }
-            };
-            lay_out_children(tree, child_ix, inner, cells);
+            lay_out_children(tree, child_ix, inset(r, 1.0), depth + 1, cells);
         }
     }
+}
+
+fn inset(r: Rect, by: f32) -> Rect {
+    let (dx, dy) = (by.min(r.w / 4.0), by.min(r.h / 4.0));
+    Rect { x: r.x + dx, y: r.y + dy, w: r.w - 2.0 * dx, h: r.h - 2.0 * dy }
 }
 
 /// Split `rect` into one rectangle per area (sorted descending), keeping aspect

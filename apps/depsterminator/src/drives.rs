@@ -12,12 +12,6 @@ pub struct Drive {
     pub free: u64,
 }
 
-impl Drive {
-    pub fn used(&self) -> u64 {
-        self.total.saturating_sub(self.free)
-    }
-}
-
 #[cfg(windows)]
 pub fn list() -> Vec<Drive> {
     use windows::Win32::Storage::FileSystem::{

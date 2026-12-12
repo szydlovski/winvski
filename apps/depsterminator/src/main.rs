@@ -3,18 +3,17 @@
 mod app;
 mod delete;
 mod drives;
-mod explorer;
 mod format;
 mod inuse;
 mod rules;
 mod scan;
 mod settings;
-mod theme;
 
 use gpui::{App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 
 fn main() {
     Application::new().run(|cx: &mut App| {
+        winvski_ui::init(cx);
         let bounds = Bounds::centered(None, size(px(1180.), px(800.)), cx);
         cx.open_window(
             WindowOptions {
