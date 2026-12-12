@@ -767,22 +767,22 @@ impl Render for Depsterminator {
                 .into_any_element()
         });
 
-        div()
-            .id("root")
-            .key_context("Depsterminator")
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::on_key))
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(ui::color(ui::BG))
-            .font_family(ui::font())
-            .text_color(ui::color(ui::TEXT))
-            .child(ui::title_bar(ui::Tool::Depsterminator, env!("CARGO_PKG_VERSION"), true, extra))
-            .child(self.header(window, cx))
-            .when(listed, |d| d.child(self.controls(window, cx)))
-            .child(body)
-            .child(self.bottom(cx))
+        ui::window(
+            ui::title_bar(ui::Tool::Depsterminator, env!("CARGO_PKG_VERSION"), true, extra),
+            div()
+                .id("root")
+                .key_context("Depsterminator")
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(Self::on_key))
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .child(self.header(window, cx))
+                .when(listed, |d| d.child(self.controls(window, cx)))
+                .child(body)
+                .child(self.bottom(cx)),
+        )
     }
 }
 

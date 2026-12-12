@@ -1008,7 +1008,7 @@ checksum = "ac6b926516df9c60bfa16e107b21086399f8285a44ca9711344b9e553c5146e2"
 
 [[package]]
 name = "depsterminator"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "gpui",
  "rayon",
@@ -3194,7 +3194,7 @@ checksum = "5da3b0203fd7ee5720aa0b5e790b591aa5d3f41c3ed2c34a3a393382198af2f7"
 
 [[package]]
 name = "portkilla"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "gpui",
  "windows",
@@ -3847,7 +3847,7 @@ dependencies = [
 
 [[package]]
 name = "rustree"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "gpui",
  "rayon",
@@ -5620,7 +5620,7 @@ checksum = "d135d17ab770252ad95e9a872d365cf3090e3be864a34ab46f48555993efc904"
 
 [[package]]
 name = "winvski"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ed25519-compact",
  "gpui",

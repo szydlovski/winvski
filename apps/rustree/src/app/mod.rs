@@ -274,22 +274,22 @@ impl Render for Rustree {
         });
         let (status, tone) = self.status();
 
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(ui::color(ui::BG))
-            .font_family(ui::font())
-            .text_color(ui::color(ui::TEXT))
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::on_key))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|app, _: &MouseDownEvent, window, _| window.focus(&app.focus)),
-            )
-            .child(ui::title_bar(Tool::Rustree, env!("CARGO_PKG_VERSION"), true, not_admin))
-            .child(self.header(cx))
-            .child(body)
-            .child(ui::status_bar(status, tone))
+        ui::window(
+            ui::title_bar(Tool::Rustree, env!("CARGO_PKG_VERSION"), true, not_admin),
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(Self::on_key))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|app, _: &MouseDownEvent, window, _| window.focus(&app.focus)),
+                )
+                .child(self.header(cx))
+                .child(body)
+                .child(ui::status_bar(status, tone)),
+        )
     }
 }

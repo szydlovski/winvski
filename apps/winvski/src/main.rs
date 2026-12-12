@@ -948,21 +948,20 @@ impl Render for Manager {
                 .into_any_element(),
         };
         let (text, tone) = self.status();
-        div()
-            .id("root")
-            .key_context("Manager")
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::on_key))
-            .flex()
-            .flex_col()
-            .size_full()
-            .overflow_hidden()
-            .font_family(ui::font())
-            .bg(ui::color(ui::BG))
-            .text_color(ui::color(ui::TEXT))
-            .child(ui::title_bar(Tool::Winvski, env!("CARGO_PKG_VERSION"), true, None))
-            .child(body)
-            .child(ui::status_bar(text, tone))
+        ui::window(
+            ui::title_bar(Tool::Winvski, env!("CARGO_PKG_VERSION"), true, None),
+            div()
+                .id("root")
+                .key_context("Manager")
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(Self::on_key))
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .child(body)
+                .child(ui::status_bar(text, tone)),
+        )
     }
 }
 

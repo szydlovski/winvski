@@ -11,6 +11,26 @@ pub const TITLE_H: f32 = 40.;
 /// Bottom (status) bar height.
 pub const STATUS_H: f32 = 28.;
 
+/// The window's root: the title bar, then `body`, which fills the rest.
+///
+/// The title bar must stay **outside** any element that tracks focus or handles mouse-down. On
+/// Windows, GPUI first hands a press on the title bar to the app as a mouse-down; if anything
+/// handles it (and `track_focus` does, by focusing on mouse-down), GPUI skips the window action, so
+/// the window can't be dragged, minimized, maximized or closed. Put `track_focus`, `on_key_down`
+/// and root mouse handlers on `body`, never on this root.
+pub fn window(title_bar: impl IntoElement, body: impl IntoElement) -> Div {
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .bg(color(BG))
+        .font_family(font())
+        .text_color(color(TEXT))
+        .child(title_bar)
+        .child(body)
+}
+
 /// The 40px title bar: mark, name and version on the left (the drag area), then any `extra`
 /// element (such as [`not_admin`]), then the window buttons. Fixed-size windows pass
 /// `maximizable: false` and get no maximize button.

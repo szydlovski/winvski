@@ -364,32 +364,31 @@ impl PortKilla {
 impl Render for PortKilla {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let status = self.flash.get().map(|(text, tone)| ui::status_bar(text.clone(), tone));
-        div()
-            .id("root")
-            .key_context("PortKilla")
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::on_key))
-            .flex()
-            .flex_col()
-            .size_full()
-            .overflow_hidden()
-            .bg(color(ui::BG))
-            .font_family(ui::font())
-            .text_color(color(ui::TEXT))
-            .child(self.title_bar(cx))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .gap(px(28.))
-                    .px(px(24.))
-                    .pt(px(28.))
-                    .child(self.port_field(window, cx))
-                    .child(self.body(cx)),
-            )
-            .children(status)
+        ui::window(
+            self.title_bar(cx),
+            div()
+                .id("root")
+                .key_context("PortKilla")
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(Self::on_key))
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .gap(px(28.))
+                        .px(px(24.))
+                        .pt(px(28.))
+                        .child(self.port_field(window, cx))
+                        .child(self.body(cx)),
+                )
+                .children(status),
+        )
     }
 }
 

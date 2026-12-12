@@ -40,10 +40,10 @@ break the other tools' links. When a tool is released, update the version in its
 
 | Tool            | Tag                     | Asset                |
 | --------------- | ----------------------- | -------------------- |
-| winvski manager | `winvski-v0.1.0`        | `winvski.exe`        |
-| rustree         | `rustree-v0.1.0`        | `rustree.exe`        |
-| portkilla       | `portkilla-v0.2.0`      | `portkilla.exe`      |
-| depsterminator  | `depsterminator-v0.1.0` | `depsterminator.exe` |
+| winvski manager | `winvski-v0.1.1`        | `winvski.exe`        |
+| rustree         | `rustree-v0.1.1`        | `rustree.exe`        |
+| portkilla       | `portkilla-v0.2.1`      | `portkilla.exe`      |
+| depsterminator  | `depsterminator-v0.1.1` | `depsterminator.exe` |
 
 ## manifest.json
 
