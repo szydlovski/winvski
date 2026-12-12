@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["apps/*"]
+members = ["apps/*", "crates/*"]
+
+[workspace.dependencies]
+gpui = { version = "0.2.2", default-features = false }
 
 # Profiles only take effect at the workspace root.
 [profile.release]

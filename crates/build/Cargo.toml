@@ -1,0 +1,9 @@
+[package]
+name = "winvski-build"
+version = "0.1.0"
+edition = "2024"
+description = "build.rs helper shared by every winvski app: manifest, icon and VERSIONINFO."
+publish = false
+
+[dependencies]
+embed-resource = "3.0"

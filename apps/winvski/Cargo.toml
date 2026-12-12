@@ -2,15 +2,12 @@
 name = "winvski"
 version = "0.1.0"
 edition = "2024"
-description = "The winvski manager: installs, updates and launches the winvski tools. Built on GPUI."
-
-[[bin]]
-name = "winvski"
-path = "src/main.rs"
+description = "Installs, updates and launches the winvski tools. Rust + GPUI."
 
 [dependencies]
-# Zed's GPU-accelerated UI framework. We embed our own manifest (asInvoker + DPI) in build.rs.
-gpui = { version = "0.2.2", default-features = false }
+gpui = { workspace = true }
+winvski-ui = { path = "../../crates/ui" }
+winvski-sys = { path = "../../crates/sys" }
 # Manifest and installs.json. Both are already in the dependency tree through gpui.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -33,4 +30,4 @@ features = [
 ]
 
 [build-dependencies]
-embed-resource = "3.0"
+winvski-build = { path = "../../crates/build" }

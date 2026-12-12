@@ -2,16 +2,12 @@
 name = "portkilla"
 version = "0.2.0"
 edition = "2024"
-description = "Find and kill whatever is hogging a port. Built on GPUI."
-
-[[bin]]
-name = "portkilla"
-path = "src/main.rs"
+description = "Find and kill whatever holds a port. Rust + GPUI."
 
 [dependencies]
-# Zed's GPU-accelerated UI framework. Default features are Linux/macOS bits plus
-# gpui's own manifest; we embed our own manifest (admin + DPI) in build.rs.
-gpui = { version = "0.2.2", default-features = false }
+gpui = { workspace = true }
+winvski-ui = { path = "../../crates/ui" }
+winvski-sys = { path = "../../crates/sys" }
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.61"
@@ -28,4 +24,4 @@ features = [
 ]
 
 [build-dependencies]
-embed-resource = "3.0"
+winvski-build = { path = "../../crates/build" }

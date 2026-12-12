@@ -1010,10 +1010,12 @@ checksum = "ac6b926516df9c60bfa16e107b21086399f8285a44ca9711344b9e553c5146e2"
 name = "depsterminator"
 version = "0.1.0"
 dependencies = [
- "embed-resource",
  "gpui",
  "rayon",
  "windows",
+ "winvski-build",
+ "winvski-sys",
+ "winvski-ui",
 ]
 
 [[package]]
@@ -3194,9 +3196,11 @@ checksum = "5da3b0203fd7ee5720aa0b5e790b591aa5d3f41c3ed2c34a3a393382198af2f7"
 name = "portkilla"
 version = "0.2.0"
 dependencies = [
- "embed-resource",
  "gpui",
  "windows",
+ "winvski-build",
+ "winvski-sys",
+ "winvski-ui",
 ]
 
 [[package]]
@@ -3845,10 +3849,12 @@ dependencies = [
 name = "rustree"
 version = "0.1.0"
 dependencies = [
- "embed-resource",
  "gpui",
  "rayon",
  "windows",
+ "winvski-build",
+ "winvski-sys",
+ "winvski-ui",
 ]
 
 [[package]]
@@ -5617,12 +5623,36 @@ name = "winvski"
 version = "0.1.0"
 dependencies = [
  "ed25519-compact",
- "embed-resource",
  "gpui",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "windows",
+ "winvski-build",
+ "winvski-sys",
+ "winvski-ui",
+]
+
+[[package]]
+name = "winvski-build"
+version = "0.1.0"
+dependencies = [
+ "embed-resource",
+]
+
+[[package]]
+name = "winvski-sys"
+version = "0.1.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
+name = "winvski-ui"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "winvski-sys",
 ]
 
 [[package]]
